@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.16.1 — 28 November 2026
+
+### Fixed
+
+- **A step cut short no longer takes the day page down.** A briefing whose
+  step was left with a bare `**` where its hook should be made `/day/...`
+  answer 500. A bold line with nothing in it is now read as nothing, and
+  the step shows its title without a hook.
+- **The speech engine builds again.** ONNX Runtime's GitHub releases are
+  gone, so its small engine fetches the same 1.31.0 build from NuGet.
+
 ## v0.16.0 — 17 November 2026
 
 ### Added
