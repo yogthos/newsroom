@@ -194,21 +194,29 @@ if [ "${NEWSROOM_TTS_MINI:-1}" != 0 ]; then
     cp -R "$ESPEAK_DIR/build-static/espeak-ng-data/$f" native/espeak-ng-data/
   done
 
+  # ONNX Runtime's GitHub releases are gone, so its NuGet package: one
+  # archive with the headers and every platform's library, laid out here
+  # as the release tarballs were, include/ and lib/
   ORT_VER=1.31.0
+  ORT_SHA=7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b
   case "$OS-$ARCH" in
-    Darwin-arm64)  ORT_PKG=osx-arm64;     ORT_SHA=1031b36dd3bdaa8d976a6130d9cf2a05e9be320b93ae804f8427b91dc3432afc ;;
-    Linux-x86_64)  ORT_PKG=linux-x64;     ORT_SHA=cc5c72baf5ae5c8238a6841f0897227be2d02826b9cf98eaf02fdefaeeb03a57 ;;
-    Linux-aarch64) ORT_PKG=linux-aarch64; ORT_SHA=c5b8b3cca31f3d643a3b313b8f42e2d0f16a4fcefd02cda343d97bd5306afaab ;;
+    Darwin-arm64)  ORT_PKG=osx-arm64;   ORT_LIB=libonnxruntime.dylib; ORT_AS=libonnxruntime.$ORT_VER.dylib ;;
+    Linux-x86_64)  ORT_PKG=linux-x64;   ORT_LIB=libonnxruntime.so;    ORT_AS=libonnxruntime.so.$ORT_VER ;;
+    Linux-aarch64) ORT_PKG=linux-arm64; ORT_LIB=libonnxruntime.so;    ORT_AS=libonnxruntime.so.$ORT_VER ;;
     *) echo "no ONNX Runtime build for $OS-$ARCH" >&2; exit 1 ;;
   esac
   ORT=native/onnxruntime/onnxruntime-$ORT_PKG-$ORT_VER
-  if [ ! -d "$ORT/lib" ]; then
+  if [ ! -f "$ORT/lib/$ORT_AS" ]; then
     mkdir -p native/onnxruntime
-    tarball=native/onnxruntime/onnxruntime-$ORT_PKG-$ORT_VER.tgz
-    [ -f "$tarball" ] || curl -sSfL -o "$tarball" "https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VER/onnxruntime-$ORT_PKG-$ORT_VER.tgz"
-    sum=$( (shasum -a 256 "$tarball" 2>/dev/null || sha256sum "$tarball") | cut -d' ' -f1)
-    if [ "$sum" != "$ORT_SHA" ]; then echo "onnxruntime tarball checksum mismatch: $sum" >&2; exit 1; fi
-    tar -xzf "$tarball" -C native/onnxruntime
+    nupkg=native/onnxruntime/microsoft.ml.onnxruntime.$ORT_VER.nupkg
+    curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o "$nupkg" \
+      "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT_VER/microsoft.ml.onnxruntime.$ORT_VER.nupkg"
+    sum=$( (shasum -a 256 "$nupkg" 2>/dev/null || sha256sum "$nupkg") | cut -d' ' -f1)
+    if [ "$sum" != "$ORT_SHA" ]; then echo "onnxruntime package checksum mismatch: $sum" >&2; exit 1; fi
+    rm -rf "$ORT" && mkdir -p "$ORT/include" "$ORT/lib"
+    unzip -q -j -o "$nupkg" 'build/native/include/*' -d "$ORT/include"
+    unzip -q -p "$nupkg" "runtimes/$ORT_PKG/native/$ORT_LIB" > "$ORT/lib/$ORT_AS"
+    rm -f "$nupkg"
   fi
   MINC="-I$ESPEAK_DIR/src/include -I$ESPEAK_DIR/src/ucd-tools/src/include -I$ORT/include"
   MLIBS="$ESPEAK_DIR/build-static/src/libespeak-ng/libespeak-ng.a $ESPEAK_DIR/build-static/src/ucd-tools/libucd.a"
