@@ -184,6 +184,17 @@
             break (str/last-index-of head " ")]
         (str (subs head 0 (or break (- limit 1))) "…")))))
 
+(defn- bold-hook
+  "The text of a line set whole in bold, `**like this**`, and nil for a
+  line that only carries the markers, `**`, which a briefing the model
+  cut short can leave behind."
+  [line]
+  (let [t (str/trim line)]
+    (when (and (> (count t) 4)
+               (str/starts-with? t "**")
+               (str/ends-with? t "**"))
+      (not-empty (str/trim (subs t 2 (- (count t) 2)))))))
+
 (defn- step-parts
   "The lines of one step's markdown into the parts the runway shows
   apart: its `##` heading the title, a bold line the hook, a line
@@ -195,7 +206,8 @@
   [markdown]
   (let [parts (reduce
                (fn [acc line]
-                 (let [t (str/trim line)]
+                 (let [t (str/trim line)
+                       hook (bold-hook t)]
                    (cond
                      (:fence acc)
                      (if (str/starts-with? t "```")
@@ -209,8 +221,11 @@
                      (assoc acc :title (or (second (re-matches #"## (?:Step \d+: )?(.*)" t))
                                            (subs t 3)))
 
-                     (and (nil? (:hook acc)) (str/starts-with? t "**") (str/ends-with? t "**"))
-                     (assoc acc :hook (subs t 2 (- (count t) 2)))
+                     (and (nil? hook) (str/starts-with? t "**") (str/ends-with? t "**"))
+                     acc
+
+                     (and (nil? (:hook acc)) hook)
+                     (assoc acc :hook hook)
 
                      (and (nil? (:why acc)) (str/starts-with? t "Why it matters:"))
                      (assoc acc :why (str/trim (subs t (count "Why it matters:"))))

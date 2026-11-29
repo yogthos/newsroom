@@ -165,6 +165,19 @@
     (is (str/includes? page "It happened."))
     (is (not (str/includes? page "data-canvas")) "there's no stage with nothing to draw on it")))
 
+(deftest a-bold-line-with-nothing-in-it-is-no-hook
+  (let [page (drawn (str "# Day\n\n"
+                         "## Step 1: Cut short\n\n"
+                         "**\n\n"
+                         "## Step 2: It still reads\n\n"
+                         "**A real hook.**\n\n"
+                         "## Step 3: Blank markers\n\n"
+                         "**   **"))]
+    (is (str/includes? page "Cut short"))
+    (is (str/includes? page "A real hook."))
+    (is (= 1 (count (re-seq #"class=\"hook\"" page)))
+        "only the step with words in its bold line gets a hook")))
+
 (deftest a-store-written-briefing-closes-on-its-outlook
   (let [page (drawn "# Day\n\n## Step 1: One\n\n**It.**\n\n## What could break the picture\n\n### Oil spikes\n\nIt could.\n\n## Outlook\n\n**2 in 5**\n\nA base.\n\nConfirms: X.\nOverturns: Y.")]
     (is (str/includes? page "<h3>Oil spikes</h3>"))
