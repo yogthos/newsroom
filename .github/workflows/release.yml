@@ -64,6 +64,13 @@ jobs:
             mingw-w64-ucrt-x86_64-sqlite3
             mingw-w64-ucrt-x86_64-zlib
 
+      # MSYS2 has moved to OpenSSL 4, whose DLLs jolt-lang/crypto doesn't
+      # load (it asks for libcrypto-3-x64.dll and libssl-3-x64.dll), so
+      # the last OpenSSL 3 from its archive, signature checked by pacman
+      - name: Keep OpenSSL 3
+        if: runner.os == 'Windows'
+        run: pacman -U --noconfirm https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
+
       - name: Resolve jolt version
         env:
           GH_TOKEN: ${{ github.token }}
