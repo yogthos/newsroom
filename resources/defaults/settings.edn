@@ -135,9 +135,8 @@
  ;; recalibrates it, and its likeliest escalations are recorded as its
  ;; projections, for the retrospective to judge like an outlet's
  :world-model false
- ;; TODO: bnm's release asset, once it is published
- :world-seed nil
- :world-seed-sha256 nil
+ :world-seed "https://github.com/yogthos/bayesian-news-model/releases/download/v0.1.0/bnm-event-seed-v0.1.0.bnm"
+ :world-seed-sha256 "24954337c5a524d6d75ed44d2949bf8791b39c2b3370627d1f3a33e6762f3bc7"
  :world-sims 200
 
  ;; the model writes a podcast of a briefing, two hosts talking it through

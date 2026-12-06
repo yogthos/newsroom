@@ -178,12 +178,14 @@
                         "outlook is scored once the quarter is over, which recalibrates it, and its likeliest "
                         "escalations are recorded as its projections, for the track record to judge like an "
                         "outlet's.")}
-             {:key :world-seed :type :string :nullable? true :default nil
+             {:key :world-seed :type :string :nullable? true
+              :default "https://github.com/yogthos/bayesian-news-model/releases/download/v0.1.0/bnm-event-seed-v0.1.0.bnm"
               :doc (str "Where the model starts from: bayesian-news-model's pretrained snapshot, a model trained "
                         "on decades of GDELT, ICEWS and POLECAT, as a URL, fetched once, or a path. It's loaded "
                         "into the database the first time the model learns, when there is no model yet. Blank "
                         "starts it empty, to learn from the news alone.")}
-             {:key :world-seed-sha256 :type :string :nullable? true :default nil
+             {:key :world-seed-sha256 :type :string :nullable? true
+              :default "24954337c5a524d6d75ed44d2949bf8791b39c2b3370627d1f3a33e6762f3bc7"
               :doc (str "The snapshot's SHA-256, as its release lists it. A snapshot that doesn't match isn't "
                         "loaded, and a download that doesn't match is deleted. Blank skips the check.")}
              {:key :world-sims :type :int :min 10 :max 2000 :default 200
