@@ -1,6 +1,7 @@
 (ns newsroom.world-test
   (:require [bnm.core :as bnm]
             [bnm.store :as bnm-store]
+            [bnm.time]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [newsroom.store :as store]
@@ -239,3 +240,27 @@
         (binding [newsroom.ui/*config* {:world-model true :world-min-expected-rise 0.0}]
           (is (str/includes? (newsroom.ui/page st {:world true}) "Finland")))
         (finally (store/close st))))))
+
+(deftest a-day-is-covered-only-when-all-its-reports-were-coded
+  ;; the model reads a week's counts per day covered: a day whose coding
+  ;; failed in part is not a quiet day, and its events wait until it is covered
+  (let [db (store/open "sqlite::memory:")
+        week (fn [from] (partition-by :date (days-of-events from 7)))]
+    (try
+      (doseq [[i day] (map-indexed vector (week "2026-01-08"))
+              :let [d (str (.plusDays (java.time.LocalDate/parse "2026-01-08") i))]]
+        (coded-day! db d (str "https://e.com/w1-" i) day)
+        (when (< i 4) (store/cover-day! db d)))
+      (world/learn-pending! db)
+      (let [m (world/model db)
+            bin (fn [day] (quot (bnm.time/day (str/replace day "-" "")) 7))]
+        (is (= 4 (count (get-in m [:pending (bin "2026-01-08") :coverage "newsroom"]))) "four covered days")
+        (is (= 3 (count (store/unlearned-urls db))) "the three uncovered days' reports wait")
+        (testing "covered days with nothing coded still move the model's weeks on"
+          (doseq [i (range 7 21)]
+            (store/cover-day! db (str (.plusDays (java.time.LocalDate/parse "2026-01-08") i))))
+          (world/learn-pending! db)
+          (is (= (bin "2026-01-15") (:bin (world/model db))) "two later quiet weeks close the first two")
+          (is (empty? (store/unlearned-urls db)) "reports of a week already learned are cleared, as late")
+          (is (empty? (store/unlearned-coverage db)) "and every coverage is marked learned")))
+      (finally (store/close db)))))

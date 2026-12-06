@@ -1509,7 +1509,8 @@
                       fresh)
           batches (vec (partition-all world/batch (world/articles fresh texts day)))]
       (if (empty? batches)
-        (do (m/? (m/via m/blk (world/learn-pending! store)))
+        (do (store/cover-day! store day)
+            (m/? (m/via m/blk (world/learn-pending! store)))
             (log! run-id {:text "Every report of the day was coded for the world model already"}))
         (let [_ (log! run-id {:text (str "Asking " (name (:alias llm-config)) " (" (:model llm-config)
                                          ") to code " (counted (reduce + (map count batches)) "report" "reports")
@@ -1531,6 +1532,9 @@
                                 e (world/coded a b day) :when (not (contains? taken (:url e)))]
                             e))]
           (store/save-world-events! store day (world/coder llm-config) urls events)
+          ;; a day is covered only once every report gathered for it is coded:
+          ;; a batch that failed leaves it uncovered, for a later run
+          (when (= (count answered) (count batches)) (store/cover-day! store day))
           ;; learns these, and any a run that died before learning left
           (m/? (m/via m/blk (world/learn-pending! store)))
           (log! run-id {:text (str "Coded " (counted (count events) "event" "events") " for the world model from "

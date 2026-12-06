@@ -85,8 +85,7 @@
         ;; from jolt v0.8.17 (jolt-lang/jolt#1232).
         yogthos/bayesian-news-model
         {:git/url "https://github.com/yogthos/bayesian-news-model"
-         :git/tag "v0.1.0"
-         :git/sha "3ee2dee7dcca2c9d8de8933ba3032593d46fd831"}}
+         :git/sha "2df5aa3af4426cad3f0f26dd6bc6250571b9d520"}}
 
  :jolt/build {:embed ["resources"]}
 
