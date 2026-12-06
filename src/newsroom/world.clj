@@ -20,8 +20,8 @@
   happened next and leak the future into any later backtest.
 
   Once a week it has learned, its outlook for the next quarter is
-  simulated and kept. On the eve of each quarter the outlook is registered
-  with the model, which scores it once the quarter is over, as the backtest
+  simulated and kept. On the eve of each quarter the model registers its
+  own outlook as it learns, and scores it once the quarter is over, as the backtest
   scores a forecast: the outcomes recalibrate its probabilities and teach
   it the climatology of escalation, and the quarter joins each place's
   history. Its record of those scores goes to the analyst with its outlook,
@@ -177,25 +177,23 @@
 (defn learn!
   "Learn from `events`, newsroom's, and save the model. The model learns
   in weekly bins, each once a later week's events arrive, so a day's
-  events wait with the model until then. Blocks; learning a week takes a
-  second or so."
+  events wait with the model until then. Passing a quarter's eve, the
+  model simulates and registers its outlook for the quarter, to score once
+  it is over. Blocks; learning a week takes a second or so, an eve longer."
   [store events]
   (locking lock
     (changed! store #(bnm/add-events % source-name events))))
 
 (defn outlook!
   "The model's outlook for the next `horizon` weeks, simulated `sims`
-  times over every level, or nil before it has learned a week. On a
-  quarter's eve it is registered with the model, to be scored once the
-  quarter is over. Blocks, for minutes at 200 simulations."
+  times over every level, or nil before it has learned a week. It is for
+  the briefing: the model registers its own outlook on each quarter's eve
+  as it learns (see learn!). Blocks, for minutes at 200 simulations."
   [store sims]
   (locking lock
     (let [m (model-of store)]
       (when (:bin m)
-        (let [rows (bnm/outlook m {:horizon horizon :sims sims :levels all-levels})]
-          (when (bnm/period-eve? m)
-            (changed! store #(bnm/register % rows)))
-          rows)))))
+        (bnm/outlook m {:horizon horizon :sims sims :levels all-levels})))))
 
 (defn learned-bin
   "The last week the model learned, as its bin, or nil."

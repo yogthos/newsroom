@@ -53,17 +53,14 @@
     (assoc e :date date)))
 
 (deftest the-model-scores-its-quarterly-outlooks-and-recalibrates
-  (let [db (store/open "sqlite::memory:")
-        registered (atom 0)]
+  (let [db (store/open "sqlite::memory:")]
     (try
       (is (nil? (world/outlook! db 10)) "nothing before a week is learned")
       (doseq [day (partition-by :date (days-of-events "2026-01-05" 300))]
-        (world/learn! db day)
-        (when (bnm/period-eve? (world/model db))
-          (swap! registered inc)
-          (world/outlook! db 10)))
-      (is (< 2 @registered) "an outlook on each quarter's eve")
-      (is (not (bnm/period-eve? (world/model db))) "and registered with the model")
+        (world/learn! db day))
+      (is (< 2 (get-in (world/record db) [[:country :violence] :periods]))
+          "learning registers an outlook on each quarter's eve, and scores it once the quarter is over")
+      (is (seq (world/outlook! db 10)) "the briefing's outlook is simulated apart from the registered one")
       (let [record (world/record db)]
         (is (pos? (get-in record [[:country :violence] :n])) "the quarters over were scored")
         (is (number? (world/skill (get record [:country :violence])))))
