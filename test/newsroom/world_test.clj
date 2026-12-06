@@ -241,6 +241,24 @@
           (is (str/includes? (newsroom.ui/page st {:world true}) "Finland")))
         (finally (store/close st))))))
 
+(deftest reports-read-before-coverage-was-kept-keep-their-weeks-legacy-reading
+  ;; an upgrade: a day coded before coverage was kept, not yet learned, in the
+  ;; same week as the first covered days. Its events go to the model first, so
+  ;; the week is read as before rather than scaled by its covered days
+  (let [db (store/open "sqlite::memory:")
+        days (vec (partition-by :date (days-of-events "2026-01-08" 7)))
+        d #(str (.plusDays (java.time.LocalDate/parse "2026-01-08") %))]
+    (try
+      (coded-day! db (d 0) "https://e.com/old" (days 0))
+      (doseq [i [1 2 3]]
+        (store/cover-day! db (d i))
+        (coded-day! db (d i) (str "https://e.com/n" i) (days i)))
+      (world/learn-pending! db)
+      (is (empty? (store/unlearned-urls db)) "all four days learned")
+      (is (nil? (get-in (world/model db) [:pending (quot (bnm.time/day (str/replace (d 0) "-" "")) 7) :coverage "newsroom"]))
+          "the week keeps the legacy reading")
+      (finally (store/close db)))))
+
 (deftest a-day-is-covered-only-when-all-its-reports-were-coded
   ;; the model reads a week's counts per day covered: a day whose coding
   ;; failed in part is not a quiet day, and its events wait until it is covered

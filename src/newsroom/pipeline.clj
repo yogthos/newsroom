@@ -1524,11 +1524,12 @@
                                                                      (ask ctx llm-config (extract/prompt %)))
                                                             wave)))))
                           out))
-              answered (keep (fn [[b a]] (when a b)) (map vector batches answers))
+              ;; an answer that can't be read is no reading: its articles wait
+              answered (keep (fn [[b a]] (when (and a (world/readable? a)) b)) (map vector batches answers))
               ;; another reader's run may have coded some of them meanwhile
               taken (store/coded-urls store (map :url (apply concat answered)))
               urls (vec (remove taken (map :url (apply concat answered))))
-              events (vec (for [[b a] (map vector batches answers) :when a
+              events (vec (for [[b a] (map vector batches answers) :when (and a (world/readable? a))
                                 e (world/coded a b day) :when (not (contains? taken (:url e)))]
                             e))]
           (store/save-world-events! store day (world/coder llm-config) urls events)

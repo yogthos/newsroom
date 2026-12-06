@@ -1273,6 +1273,20 @@
     (is (empty? (store/covered-days st ["2026-09-30"])) "a day whose coding failed is not a quiet day")
     (is (some #(= "A call coding events failed: rate limited" (:text %)) (:events @pipeline/status)))))
 
+(deftest an-answer-that-cannot-be-read-is-not-a-quiet-day
+  (let [{:keys [c]} (coding-run (fn [] {:content "I could not find any events." :model "fake"}))
+        st (:store c)]
+    (m/? (pipeline/run-task c "2026-09-30"))
+    (is (empty? (store/coded-urls st ["https://e.com/1" "https://e.com/2" "https://e.com/3"]))
+        "its articles are left for a later run to code")
+    (is (empty? (store/covered-days st ["2026-09-30"])) "and the day is not covered"))
+  (testing "an answer with no events is a reading"
+    (let [{:keys [c]} (coding-run (fn [] {:content "{\"events\": []}" :model "fake"}))
+          st (:store c)]
+      (m/? (pipeline/run-task c "2026-09-30"))
+      (is (= 3 (count (store/coded-urls st ["https://e.com/1" "https://e.com/2" "https://e.com/3"]))))
+      (is (= #{"2026-09-30"} (store/covered-days st ["2026-09-30"]))))))
+
 (deftest the-world-model-is-off-unless-the-config-turns-it-on
   (let [{:keys [c codings]} (coding-run (fn [] {:content coded-answer :model "fake"}))]
     (m/? (pipeline/run-task (update c :config dissoc :world-model) "2026-09-30"))

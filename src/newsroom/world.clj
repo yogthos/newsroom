@@ -82,6 +82,13 @@
   (cond (number? a) (long a)
         (string? a) (some-> (re-find #"\d+" a) parse-long)))
 
+(defn readable?
+  "Whether the coder's `answer` is the object the prompt asks for, with its
+  list of events, if an empty one: an answer that isn't is no reading of
+  its articles, to be asked again, and leaves their day uncovered."
+  [answer]
+  (sequential? (get (analysis/json-object answer) "events")))
+
 (defn coded
   "The events in the coder's `answer` to the prompt for `articles`, as bnm
   takes them, each with the :url of the article it was read from. One whose
@@ -242,18 +249,24 @@
         (let [first-day (store/first-covered-day store)
               covered (store/covered-days store (map :day coded))
               taken (atom nil)
+              legacy? (fn [day] (or (nil? first-day) (pos? (compare first-day day))))
               learn (fn [m]
-                      (let [m (cond-> m (seq days) (bnm/add-coverage source-name (map yyyymmdd days)))
+                      (let [;; events read before coverage was kept go first, so a week
+                            ;; holding them keeps the legacy reading (bnm/add-coverage)
+                            old (vec (for [{:keys [url day]} coded :when (legacy? day)] url))
+                            old-events (store/events-of store old)
+                            m (cond-> (bnm/add-events m source-name old-events)
+                                (seq days) (bnm/add-coverage source-name (map yyyymmdd days)))
                             learned-bin (:bin m)
                             late? (fn [day] (and learned-bin
                                                  (<= (Math/floorDiv (bnm.time/day (yyyymmdd day)) (long (get-in m [:config :bin-days] 7)))
                                                      learned-bin)))
                             urls (vec (for [{:keys [url day]} coded
-                                            :when (or (nil? first-day) (pos? (compare first-day day))
-                                                      (contains? covered day) (late? day))]
+                                            :when (and (not (legacy? day))
+                                                       (or (contains? covered day) (late? day)))]
                                         url))
                             events (store/events-of store urls)]
-                        (reset! taken [urls (count events)])
+                        (reset! taken [(into old urls) (+ (count old-events) (count events))])
                         (bnm/add-events m source-name events)))]
           (changed! store learn
                     (fn [conn]
