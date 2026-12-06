@@ -28,6 +28,7 @@
   and its likeliest escalations are recorded as its projections, for the
   retrospective to judge like an outlet's."
   (:require [bnm.core :as bnm]
+            [bnm.time]
             [bnm.eval :as eval]
             [bnm.extract :as extract]
             [bnm.geo :as geo]
@@ -80,6 +81,13 @@
 (defn- article-number [a]
   (cond (number? a) (long a)
         (string? a) (some-> (re-find #"\d+" a) parse-long)))
+
+(defn readable?
+  "Whether the coder's `answer` is the object the prompt asks for, with its
+  list of events, if an empty one: an answer that isn't is no reading of
+  its articles, to be asked again, and leaves their day uncovered."
+  [answer]
+  (sequential? (get (analysis/json-object answer) "events")))
 
 (defn coded
   "The events in the coder's `answer` to the prompt for `articles`, as bnm
@@ -220,20 +228,51 @@
   (locking lock
     (changed! store #(bnm/add-events % source-name events))))
 
+(defn- yyyymmdd [day] (str/replace day "-" ""))
+
 (defn learn-pending!
-  "Learn the events of every article coded but not learned yet, and save
-  the model, marking the articles learned in the same transaction: a run
-  that dies between coding and learning leaves them for the next, and none
-  is learned twice. Returns how many events were learned."
+  "Learn what was coded or covered and not learned yet, and save the model,
+  marking it learned in the same transaction: a run that dies between
+  coding and learning leaves it for the next, and nothing is learned twice.
+  Days covered (every report coded; store/cover-day!) are given to the
+  model first, which reads a week's counts per day covered and moves on
+  through quiet days. An article's events are learned once its day is
+  covered, or when its day came before coverage was kept; those of a day
+  never covered wait, and are cleared, unread, once the model has learned
+  their week. Returns how many events were learned."
   [store]
   (locking lock
-    (let [urls (store/unlearned-urls store)]
-      (if (empty? urls)
+    (let [days (store/unlearned-coverage store)
+          coded (store/unlearned-coded store)]
+      (if (and (empty? days) (empty? coded))
         0
-        (let [events (store/events-of store urls)]
-          (changed! store #(bnm/add-events % source-name events)
-                    #(store/mark-learned! % urls))
-          (count events))))))
+        (let [first-day (store/first-covered-day store)
+              covered (store/covered-days store (map :day coded))
+              taken (atom nil)
+              legacy? (fn [day] (or (nil? first-day) (pos? (compare first-day day))))
+              learn (fn [m]
+                      (let [;; events read before coverage was kept go first, so a week
+                            ;; holding them keeps the legacy reading (bnm/add-coverage)
+                            old (vec (for [{:keys [url day]} coded :when (legacy? day)] url))
+                            old-events (store/events-of store old)
+                            m (cond-> (bnm/add-events m source-name old-events)
+                                (seq days) (bnm/add-coverage source-name (map yyyymmdd days)))
+                            learned-bin (:bin m)
+                            late? (fn [day] (and learned-bin
+                                                 (<= (Math/floorDiv (bnm.time/day (yyyymmdd day)) (long (get-in m [:config :bin-days] 7)))
+                                                     learned-bin)))
+                            urls (vec (for [{:keys [url day]} coded
+                                            :when (and (not (legacy? day))
+                                                       (or (contains? covered day) (late? day)))]
+                                        url))
+                            events (store/events-of store urls)]
+                        (reset! taken [(into old urls) (+ (count old-events) (count events))])
+                        (bnm/add-events m source-name events)))]
+          (changed! store learn
+                    (fn [conn]
+                      (store/mark-learned! conn (first @taken))
+                      (store/mark-coverage-learned! conn days)))
+          (second @taken))))))
 
 (defn outlook!
   "The model's outlook for the next `horizon` weeks, simulated `sims`

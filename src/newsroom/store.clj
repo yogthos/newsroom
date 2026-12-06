@@ -320,6 +320,12 @@
       coder text not null,
       coded_at integer not null,
       learned_at integer)"
+   ;; each day whose reports were all gathered and coded, so the model
+   ;; reads a week's counts per day covered; learned_at as world_coded's
+   "create table if not exists world_coverage (
+      day text primary key,
+      covered_at integer not null,
+      learned_at integer)"
    "create table if not exists world_events (
       url text not null,
       seq integer not null,
@@ -1550,6 +1556,54 @@
   (let [t (now-ms)]
     (doseq [url urls]
       (jdbc/execute! conn ["update world_coded set learned_at = ? where url = ?" t url]))))
+
+(defn cover-day!
+  "Mark `day` covered: every report gathered for it was coded. Covering a
+  day twice is covering it once."
+  [store day]
+  (with-db [conn store]
+    (jdbc/execute! conn ["insert or ignore into world_coverage (day, covered_at) values (?, ?)" day (now-ms)]))
+  nil)
+
+(defn unlearned-coverage
+  "The days covered that the model hasn't learned as covered yet, oldest first."
+  [store]
+  (with-db [conn store]
+    (mapv :day (jdbc/fetch conn "select day from world_coverage where learned_at is null order by day"))))
+
+(defn first-covered-day
+  "The first day ever covered, or nil: reports of days before it were read
+  before coverage was kept."
+  [store]
+  (with-db [conn store]
+    (:day (jdbc/fetch-one conn "select min(day) as day from world_coverage"))))
+
+(defn covered-days
+  "Which of `days` are covered."
+  [store days]
+  (with-db [conn store]
+    (into #{}
+          (comp (partition-all 500)
+                (mapcat (fn [chunk]
+                          (jdbc/fetch conn (into [(str "select day from world_coverage where day in ("
+                                                       (str/join ", " (repeat (count chunk) "?")) ")")]
+                                                 chunk))))
+                (map :day))
+          (distinct days))))
+
+(defn mark-coverage-learned!
+  "Within the transaction on `conn`, mark the coverage of `days` learned."
+  [conn days]
+  (let [t (now-ms)]
+    (doseq [d days]
+      (jdbc/execute! conn ["update world_coverage set learned_at = ? where day = ?" t d]))))
+
+(defn unlearned-coded
+  "The articles coded but not learned yet, oldest first, each {:url :day}."
+  [store]
+  (with-db [conn store]
+    (mapv #(select-keys % [:url :day])
+          (jdbc/fetch conn "select url, day from world_coded where learned_at is null order by coded_at, url"))))
 
 (defn unlearned-urls
   "The articles coded whose events the model hasn't learned yet, oldest
