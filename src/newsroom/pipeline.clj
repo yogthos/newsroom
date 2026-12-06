@@ -1427,7 +1427,8 @@
             (log! run-id {:text "The world model's outlook is kept" :level :ok}))))
       (when-let [{:keys [made]} (and (:retrospective config) (store/latest-world-forecast store day))]
         (when-not (store/has-projections? store "world" made)
-          (let [ps (world/projections (store/world-forecast store made) made world-projections trends/plus-days)]
+          (let [ps (world/projections (store/world-forecast store made) made world-projections trends/plus-days
+                                     (world/min-rise config))]
             (store/save-projections! store "world" made ps)
             (when (seq ps)
               (log! run-id {:text (str "Recorded the world model's " (counted (count ps) "likeliest escalation"
@@ -1450,13 +1451,13 @@
       (let [rows (store/world-forecast store made)
             by-node (group-by :node rows)
             places (for [node (world/story-places mentions)
-                         :let [channel (or (:channel (first (world/risks (get by-node node) (constantly true) 1)))
+                         :let [channel (or (:channel (first (world/risks (get by-node node) (constantly true) 1 (world/min-rise config))))
                                            :violence)
                                ds (filter #(<= 0.05 (:share %)) (world/drivers store node channel 3))]
                          :when (seq ds)]
                      [[node channel] ds])]
         (world/outlook-block made rows (world/record store) (take outlook-places places)
-                             sources/long-date)))))
+                             sources/long-date (world/min-rise config))))))
 
 ;; --- what a stored day or digest still needs ------------------------------------
 ;; A day is stored before the steps that follow from it: its mentions and

@@ -480,7 +480,9 @@
 (defn- outlook-table [rows linked?]
   [:table.standings.outlook
    [:thead [:tr [:th "Place"] [:th "Channel"]
-            [:th {:title "The model's chance of at least 1.5× the quarter before, calibrated by its record"}
+            [:th {:title (str "The model's chance of a material escalation from the quarter before ("
+                                    (world/escalation-bar world/horizon)
+                                    " in its units), calibrated by its record")}
              "Chance"]
             [:th {:title "The chance the base rate of such places gives"} "Base rate"]
             [:th {:title "The quarter's expected level against the quarter before"} "Expected"]
@@ -569,7 +571,7 @@
        (list
         [:p.muted "As of " (sources/long-date made) ". Pick a place to see what drives it."]
         (for [{:keys [title kinds]} world/groups
-              :let [top (world/risks rows kinds world-risks-shown)]
+              :let [top (world/risks rows kinds world-risks-shown (world/min-rise *config*))]
               :when (seq top)]
           (list [:h2 title] (outlook-table top true)))
         (world-record st)))]))

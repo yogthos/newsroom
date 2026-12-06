@@ -28,6 +28,7 @@
   and its likeliest escalations are recorded as its projections, for the
   retrospective to judge like an outlet's."
   (:require [bnm.core :as bnm]
+            [bnm.eval :as eval]
             [bnm.extract :as extract]
             [bnm.geo :as geo]
             [bnm.store :as bnm-store]
@@ -303,15 +304,47 @@
 
 (defn- kind-of [row] (or (:kind row) (geo/kind (:node row))))
 
+(defn rise
+  "How much an outlook row's expected total rises above the quarter its
+  escalation is measured from (the last quarter, else its usual one), in
+  the model's normalized units: counts scaled by each source's exposure,
+  not events or articles."
+  [{:keys [expected last recent]}]
+  (- (double (or expected 0.0)) (double (or last recent 0.0))))
+
+(def default-min-rise
+  "The smallest expected rise, in the model's normalized units, that makes
+  an escalation worth telling (:world-min-expected-rise). A quiet place
+  back from an unusually quiet quarter rises a fraction of a unit, which
+  the escalation bar counts but a reader shouldn't be told of."
+  1.0)
+
+(defn min-rise
+  "The materiality threshold `config` sets, the one the briefing, the page
+  and the projections all apply."
+  [config]
+  (double (or (:world-min-expected-rise config) default-min-rise)))
+
 (defn risks
   "The `n` likeliest escalations in `rows`, an outlook as stored, among
-  the nodes of `kinds`, by calibrated probability."
-  [rows kinds n]
+  the nodes of `kinds`, by calibrated probability, of those the model
+  expects to rise by at least `min-rise` (see min-rise)."
+  [rows kinds n min-rise]
   (->> rows
-       (filter #(and (kinds (kind-of %)) (some #{(:channel %)} escalation-channels)))
+       (filter #(and (kinds (kind-of %)) (some #{(:channel %)} escalation-channels)
+                     (>= (rise %) min-rise)))
        (sort-by #(- (or (:p-cal %) (:p-escalate %) 0.0)))
        (take n)
        vec))
+
+(defn escalation-bar
+  "What a material escalation over `horizon` weeks is, as bnm.eval scores
+  it: at least escalation-ratio times the baseline and at least
+  escalation-floor a week more, in the model's units."
+  [horizon]
+  (format "at least %s× the quarter it is measured from and at least %.2f more"
+          (let [r (double eval/escalation-ratio)] (if (== r (Math/rint r)) (long r) r))
+          (* (double eval/escalation-floor) horizon)))
 
 (defn- ratio [x base] (when (and x base (pos? base)) (/ x base)))
 
@@ -325,7 +358,7 @@
 (defn risk-line [{:keys [node channel p-cal p-escalate expected low high recent] :as r}]
   (let [base (or (:last r) recent)]
     (str (label node) ": " (channel-name channel)
-         ", P(at least 1.5× " (baseline-name r) ") = " (format "%.2f" (double (or p-cal p-escalate)))
+         ", P(material escalation from " (baseline-name r) ") = " (format "%.2f" (double (or p-cal p-escalate)))
          (when-let [e (ratio expected base)]
            (str "; expected " (times e) ", 80% range " (times (ratio low base)) "–" (times (ratio high base)))))))
 
@@ -360,11 +393,11 @@
 (defn outlook-block
   "What the analyst is told of the world model's outlook made on `made`:
   the likeliest escalations in `rows`, by group, its `record`, and for
-  `places` {[node channel] [drivers]}, what drives them. nil when there is
-  nothing to tell."
-  [made rows record places long-date]
+  `places` {[node channel] [drivers]}, what drives them, the escalations
+  among rises of at least `min-rise`. nil when there is nothing to tell."
+  [made rows record places long-date min-rise]
   (let [by-group (for [{:keys [title kinds]} groups
-                       :let [top (risks rows kinds risks-per-group)]
+                       :let [top (risks rows kinds risks-per-group min-rise)]
                        :when (seq top)]
                    [title top])
         rec (record-lines record)]
@@ -376,7 +409,10 @@
            "each place's activity drives the others'; it knows nothing of the reasons. Its probabilities are "
            "calibrated by how its past quarters turned out. Weigh it against the reporting rather than "
            "repeat it: where the reporting and the model agree, say so with more confidence, and where they "
-           "differ, say which you believe and why. It is not a source: don't cite it by number."
+           "differ, say which you believe and why. It is not a source: don't cite it by number. "
+           "A material escalation is " (escalation-bar horizon) " in its units, which scale the counts by "
+           "how much each source reports, so a unit is not an event; it lists only rises it expects to be "
+           "at least " (format "%.2f" (double min-rise)) " of them."
            (str/join (for [[title top] by-group]
                        (str "\n\n" title ", the likeliest escalations:\n"
                             (str/join "\n" (map #(str "- " (risk-line %)) top)))))
@@ -412,13 +448,15 @@
 (defn projections
   "The world model's likeliest escalations in `rows`, its outlook made on
   `made`, between and of countries, as projections credited to it: those it
-  gives at least even odds, at most `n`, each due once its quarter is over."
-  [rows made n plus-days]
-  (vec (for [{:keys [node channel p-cal horizon] :as r} (risks rows #{:dyad :country} n)
+  gives at least even odds among rises of at least `min-rise`, at most `n`,
+  each due once its quarter is over."
+  [rows made n plus-days min-rise]
+  (vec (for [{:keys [node channel p-cal horizon] :as r} (risks rows #{:dyad :country} n min-rise)
              :when (>= (or p-cal 0.0) 0.5)]
          {:made-on made
-          :claim (str (label node) "'s " (channel-name channel) " rises to at least 1.5× " (baseline-name r)
-                      "'s level over the " horizon " weeks from " made
+          :claim (str (label node) "'s " (channel-name channel) " escalates materially from " (baseline-name r)
+                      " (" (str/replace (escalation-bar horizon) #" the quarter it is measured from and at least" " and")
+                      ", in the model's units) over the " horizon " weeks from " made
                       " (the model gives it " (format "%.2f" (double p-cal)) ")")
           :subject (subject-of-channel channel "geopolitics")
           :source outlet :outlet outlet

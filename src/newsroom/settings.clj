@@ -188,6 +188,12 @@
               :default "24954337c5a524d6d75ed44d2949bf8791b39c2b3370627d1f3a33e6762f3bc7"
               :doc (str "The snapshot's SHA-256, as its release lists it. A snapshot that doesn't match isn't "
                         "loaded, and a download that doesn't match is deleted. Blank skips the check.")}
+             {:key :world-min-expected-rise :type :number :min 0 :default 1.0
+              :doc (str "How much the model must expect a place's activity to rise, in its normalized units, "
+                        "for an escalation to be listed in the briefings, the World outlook page or its "
+                        "projections. Its units scale the counts by how much each source reports, so one is "
+                        "not one event. 1 leaves out a quiet place drifting back from an unusually quiet "
+                        "quarter; 0 lists every escalation.")}
              {:key :world-sims :type :int :min 10 :max 2000 :default 200
               :doc (str "How many times the outlook is simulated. 200 takes a few minutes over the whole world, "
                         "on its own once the briefing is filed; 50 is enough for a rough ranking.")}]}
