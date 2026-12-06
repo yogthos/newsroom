@@ -36,7 +36,8 @@
             [newsroom.trends-test]
             [newsroom.tts-test]
             [newsroom.ui-test]
-            [newsroom.walkthrough-test]))
+            [newsroom.walkthrough-test]
+            [newsroom.world-test]))
 
 (def namespaces
   '[newsroom.news-spec
@@ -71,7 +72,8 @@
     newsroom.sources-test
     newsroom.ui-test
     newsroom.walkthrough-test
-    newsroom.readers-test])
+    newsroom.readers-test
+    newsroom.world-test])
 
 (defn -main [& _]
   (let [{:keys [fail error]} (apply t/run-tests namespaces)]

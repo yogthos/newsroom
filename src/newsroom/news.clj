@@ -395,22 +395,23 @@
 (defn render-desk-prompt
   "The briefing's prompt as render-prompt fills it, with the desk's work
   before the briefing too, `desk`: {{analysis}}, its dossiers and map,
-  {{record}}, how earlier projections turned out, and {{web}}, the
-  entities that tie the day's stories together and what changed since the
-  last briefing, each placed just before the sources when the template has
-  no place for it, and
+  {{record}}, how earlier projections turned out, {{outlook}}, the world
+  model's, and {{web}}, the entities that tie the day's stories together
+  and what changed since the last briefing, each placed just before the
+  sources when the template has no place for it, and
   {{graph}}, the desk's drawing of its map, for the steps to take their
   pieces of, when there is one."
-  [template day sources previous {:keys [analysis graph record web]}]
+  [template day sources previous {:keys [analysis graph record web outlook]}]
   (template/fill (place-vars template (cond-> []
                                         previous (conj "previous")
                                         record (conj "record")
+                                        outlook (conj "outlook")
                                         analysis (conj "analysis")
                                         web (conj "web")
                                         true (conj "sources"))
                              "sources")
                  {:date day :sources (source-block sources) :previous previous
-                  :analysis analysis :graph graph :record record :web web}))
+                  :analysis analysis :graph graph :record record :web web :outlook outlook}))
 
 (defn render-prompt
   "The briefing's prompt: the Selmer `template` with {{date}}, {{sources}}
