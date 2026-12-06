@@ -128,61 +128,111 @@
 
 (defn- changed!
   "Keep `(f model)` as the model and save it, which writes only what
-  changed; a model that couldn't be saved is dropped, to be loaded again as
-  it was stored."
-  [store f]
-  (try
-    (let [m (bnm/save! (store/world-model-store store) (f (model-of store)))]
-      (swap! models assoc (model-key store) m)
-      m)
-    (catch Throwable e
-      (swap! models dissoc (model-key store))
-      (throw e))))
+  changed, running `(on-write conn)` in the save's transaction when given;
+  a model that couldn't be saved is dropped, to be loaded again as it was
+  stored."
+  ([store f] (changed! store f nil))
+  ([store f on-write]
+   (try
+     (let [m (bnm/save! (store/world-model-store store on-write) (f (model-of store)))]
+       (swap! models assoc (model-key store) m)
+       m)
+     (catch Throwable e
+       (swap! models dissoc (model-key store))
+       (throw e)))))
+
+(defn sha256-file
+  "The SHA-256 of the file at `path`, in hex."
+  [path]
+  (with-open [in (io/input-stream (io/file path))]
+    (let [md (java.security.MessageDigest/getInstance "SHA-256")
+          buf (byte-array 65536)]
+      (loop []
+        (let [n (.read in buf)]
+          (when (pos? n)
+            (.update md buf 0 n)
+            (recur))))
+      (apply str (map #(format "%02x" (bit-and % 0xff)) (.digest md))))))
+
+(defn- check-sum!
+  "Throws, deleting the file at `path` when `delete?`, unless its SHA-256
+  is `sha256` (no check when nil)."
+  [path sha256 delete?]
+  (when sha256
+    (let [actual (sha256-file path)]
+      (when-not (= (str/lower-case sha256) actual)
+        (when delete? (.delete (io/file path)))
+        (throw (ex-info (str "The world model's snapshot " path " doesn't match its checksum: expected "
+                             sha256 ", got " actual)
+                        {:path path :expected sha256 :actual actual}))))))
 
 (defn- fetch-seed!
   "The local path of the snapshot at `seed`, a path or an http(s) URL, the
-  latter downloaded once into the config directory."
-  [seed report]
+  latter downloaded once into the config directory; checked against
+  `sha256` when given, a download that doesn't match deleted."
+  [seed sha256 report]
   (if-not (re-find #"^https?://" seed)
-    seed
+    (do (check-sum! seed sha256 false) seed)
     (let [dest (io/file (config/home) "world" (last (str/split seed #"/")))
           part (io/file (str dest ".part"))]
-      (when-not (.exists dest)
-        (io/make-parents dest)
-        (report "Downloading the world model's pretrained snapshot")
-        (let [{:keys [status body]} (http/get seed {:as :stream :timeout 1800000})]
-          (when-not (= 200 status)
-            (throw (ex-info (str "could not download " seed ": HTTP " status) {:status status})))
-          (with-open [in body]
-            (io/copy in part))
-          (.renameTo part dest)))
+      (if (.exists dest)
+        (check-sum! (str dest) sha256 true)
+        (do
+          (io/make-parents dest)
+          (report "Downloading the world model's pretrained snapshot")
+          (let [{:keys [status body]} (http/get seed {:as :stream :timeout 1800000})]
+            (when-not (= 200 status)
+              (throw (ex-info (str "could not download " seed ": HTTP " status) {:status status})))
+            (with-open [in body]
+              (io/copy in part))
+            (check-sum! (str part) sha256 true)
+            (.renameTo part dest))))
       (str dest))))
 
 (defn seed!
-  "Load bnm's pretrained snapshot at `seed` (a path or a URL; see
-  :world-seed) into the database, when there is no model yet. The snapshot
-  is a bnm file store, its parts and node rows copied as they are."
+  "Load bnm's pretrained snapshot into the database, when there is no
+  model yet. `seed` is its path or URL (see :world-seed), or {:seed
+  :sha256}, with the SHA-256 it must have (:world-seed-sha256). The
+  snapshot is a bnm file store, its parts and node rows copied as they
+  are."
   [store seed report]
-  (locking lock
-    (when (and seed (store/world-model-empty? store))
-      (let [from (bnm-store/file-store (fetch-seed! seed report))
-            parts (into {} (keep (fn [p] (when-some [v (bnm-store/read-part from p)] [p v])))
-                        [:header :volumes :pending :track])]
-        (when-not (:header parts)
-          (throw (ex-info (str seed " holds no model") {:seed seed})))
-        (bnm-store/write! (store/world-model-store store) parts (bnm-store/read-nodes from nil) [])
-        (swap! models dissoc (model-key store))
-        (report "Loaded the world model's pretrained snapshot")))))
+  (let [{:keys [seed sha256]} (if (map? seed) seed {:seed seed})]
+    (locking lock
+      (when (and seed (store/world-model-empty? store))
+        (let [from (bnm-store/file-store (fetch-seed! seed sha256 report))
+              parts (into {} (keep (fn [p] (when-some [v (bnm-store/read-part from p)] [p v])))
+                          [:header :volumes :pending :track])]
+          (when-not (:header parts)
+            (throw (ex-info (str seed " holds no model") {:seed seed})))
+          (bnm-store/write! (store/world-model-store store) parts (bnm-store/read-nodes from nil) [])
+          (swap! models dissoc (model-key store))
+          (report "Loaded the world model's pretrained snapshot"))))))
 
 (defn learn!
   "Learn from `events`, newsroom's, and save the model. The model learns
   in weekly bins, each once a later week's events arrive, so a day's
   events wait with the model until then. Passing a quarter's eve, the
   model simulates and registers its outlook for the quarter, to score once
-  it is over. Blocks; learning a week takes a second or so, an eve longer."
+  it is over. Blocks; learning a week takes a second or so, an eve longer.
+  Marks nothing learned: the coding step uses learn-pending!."
   [store events]
   (locking lock
     (changed! store #(bnm/add-events % source-name events))))
+
+(defn learn-pending!
+  "Learn the events of every article coded but not learned yet, and save
+  the model, marking the articles learned in the same transaction: a run
+  that dies between coding and learning leaves them for the next, and none
+  is learned twice. Returns how many events were learned."
+  [store]
+  (locking lock
+    (let [urls (store/unlearned-urls store)]
+      (if (empty? urls)
+        0
+        (let [events (store/events-of store urls)]
+          (changed! store #(bnm/add-events % source-name events)
+                    #(store/mark-learned! % urls))
+          (count events))))))
 
 (defn outlook!
   "The model's outlook for the next `horizon` weeks, simulated `sims`

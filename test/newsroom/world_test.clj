@@ -149,3 +149,49 @@
   (is (= "UKR" (world/place "Ukraine")))
   (is (= "UKR" (world/place "ukr")))
   (is (nil? (world/place "Atlantis"))))
+
+(defn- coded-day!
+  "Store `events` as coded from one article for `day`, as the coding step
+  does before learning from them."
+  [db day url events]
+  (store/save-world-events! db day "test-coder@plover-2" [url] (map #(assoc % :url url) events)))
+
+(deftest events-coded-but-not-learned-are-learned-on-the-next-run
+  (let [db (store/open "sqlite::memory:")
+        day1 (days-of-events "2026-01-05" 3)
+        day2 (days-of-events "2026-01-12" 3)]
+    (try
+      (coded-day! db "2026-01-07" "https://e.com/a" day1)
+      (is (= ["https://e.com/a"] (store/unlearned-urls db)) "a crash after coding leaves them waiting")
+      (world/learn-pending! db)
+      (is (empty? (store/unlearned-urls db)) "learned, and marked so with the model's save")
+      (let [pending (:pending (world/model db))]
+        (is (seq pending))
+        (world/learn-pending! db)
+        (is (= pending (:pending (world/model db))) "nothing is learned twice"))
+      (testing "a save that fails leaves its articles to learn again"
+        (coded-day! db "2026-01-14" "https://e.com/b" day2)
+        (with-redefs [bnm/save! (fn [_ _] (throw (ex-info "disk full" {})))]
+          (is (thrown? Exception (world/learn-pending! db))))
+        (is (= ["https://e.com/b"] (store/unlearned-urls db)))
+        (world/learn-pending! db)
+        (is (empty? (store/unlearned-urls db))))
+      (testing "and the marks are kept in the database with the model"
+        (let [back (bnm/load (store/world-model-store db))]
+          (is (= (:pending (world/model db)) (:pending back)))))
+      (finally (store/close db)))))
+
+(deftest the-snapshot-is-checked-against-its-checksum
+  (let [trained (reduce #(bnm/add-events %1 "gdelt" %2) (bnm/create)
+                        (partition-by :date (days-of-events "2025-01-06" 60)))
+        file (java.io.File/createTempFile "seed" ".bnm")
+        db (store/open "sqlite::memory:")]
+    (try
+      (.delete file)
+      (bnm-store/write-file trained (str file))
+      (is (thrown-with-msg? Exception #"checksum"
+                            (world/seed! db {:seed (str file) :sha256 (apply str (repeat 64 "0"))} identity)))
+      (is (store/world-model-empty? db) "a snapshot that doesn't match isn't loaded")
+      (world/seed! db {:seed (str file) :sha256 (world/sha256-file (str file))} identity)
+      (is (= (:bin trained) (world/learned-bin db)))
+      (finally (store/close db) (.delete file)))))

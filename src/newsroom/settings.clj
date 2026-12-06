@@ -183,6 +183,9 @@
                         "on decades of GDELT, ICEWS and POLECAT, as a URL, fetched once, or a path. It's loaded "
                         "into the database the first time the model learns, when there is no model yet. Blank "
                         "starts it empty, to learn from the news alone.")}
+             {:key :world-seed-sha256 :type :string :nullable? true :default nil
+              :doc (str "The snapshot's SHA-256, as its release lists it. A snapshot that doesn't match isn't "
+                        "loaded, and a download that doesn't match is deleted. Blank skips the check.")}
              {:key :world-sims :type :int :min 10 :max 2000 :default 200
               :doc (str "How many times the outlook is simulated. 200 takes a few minutes over the whole world, "
                         "on its own once the briefing is filed; 50 is enough for a rough ranking.")}]}

@@ -1496,7 +1496,9 @@
   (m/sp
     (let [report #(log! run-id {:text %})
           _ (m/? (softly run-id "Loading the world model's snapshot"
-                         (m/via m/blk (world/seed! store (:world-seed config) report))))
+                         (m/via m/blk (world/seed! store {:seed (:world-seed config)
+                                                             :sha256 (:world-seed-sha256 config)}
+                                                      report))))
           llm-config (coder-llm config)
           done (store/coded-urls store (keep :url sources))
           fresh (remove #(contains? done (:url %)) sources)
@@ -1506,7 +1508,8 @@
                       fresh)
           batches (vec (partition-all world/batch (world/articles fresh texts day)))]
       (if (empty? batches)
-        (log! run-id {:text "Every report of the day was coded for the world model already"})
+        (do (m/? (m/via m/blk (world/learn-pending! store)))
+            (log! run-id {:text "Every report of the day was coded for the world model already"}))
         (let [_ (log! run-id {:text (str "Asking " (name (:alias llm-config)) " (" (:model llm-config)
                                          ") to code " (counted (reduce + (map count batches)) "report" "reports")
                                          " for the world model, in " (counted (count batches) "call" "calls")
@@ -1527,8 +1530,8 @@
                                 e (world/coded a b day) :when (not (contains? taken (:url e)))]
                             e))]
           (store/save-world-events! store day (world/coder llm-config) urls events)
-          (when (seq events)
-            (m/? (m/via m/blk (world/learn! store events))))
+          ;; learns these, and any a run that died before learning left
+          (m/? (m/via m/blk (world/learn-pending! store)))
           (log! run-id {:text (str "Coded " (counted (count events) "event" "events") " for the world model from "
                                    (counted (count answered) "call" "calls") " of " (count batches))
                         :level (if (seq answered) :ok :error)}))))))

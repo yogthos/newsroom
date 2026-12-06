@@ -318,7 +318,8 @@
       url text primary key,
       day text not null,
       coder text not null,
-      coded_at integer not null)"
+      coded_at integer not null,
+      learned_at integer)"
    "create table if not exists world_events (
       url text not null,
       seq integer not null,
@@ -571,6 +572,9 @@
       (add-column! conn "sources" column ddl))
     (add-column! conn "story_notes" "status" "text")
     (add-column! conn "day_trends" "level" "text")
+    ;; set in the transaction that saves the model having learned the
+    ;; article's events, so a crash between coding and learning loses nothing
+    (add-column! conn "world_coded" "learned_at" "integer")
     (adopt-legacy! conn)
     ;; the world model's tables were each reader's before the model was shared
     (when (some #{"user_id"} (columns conn "world_events"))
@@ -1502,8 +1506,10 @@
 
 (defn world-model-store
   "bnm's ModelStore over the world model's tables, each call under the
-  store's lock, each write one transaction."
-  [store]
+  store's lock, each write one transaction, which runs `(on-write conn)`
+  too when given."
+  ([store] (world-model-store store nil))
+  ([store on-write]
   (reify bnm-store/ModelStore
     (read-part [_ part]
       (with-db [conn store]
@@ -1534,8 +1540,42 @@
             (jdbc/execute! conn ["insert or replace into world_nodes (id, level, links, data) values (?, ?, ?, ?)"
                                  id level links data]))
           (doseq [id deleted]
-            (jdbc/execute! conn ["delete from world_nodes where id = ?" id]))))
-      nil)))
+            (jdbc/execute! conn ["delete from world_nodes where id = ?" id]))
+          (when on-write (on-write conn))))
+      nil))))
+
+(defn mark-learned!
+  "Within the transaction on `conn`, mark the articles at `urls` learned."
+  [conn urls]
+  (let [t (now-ms)]
+    (doseq [url urls]
+      (jdbc/execute! conn ["update world_coded set learned_at = ? where url = ?" t url]))))
+
+(defn unlearned-urls
+  "The articles coded whose events the model hasn't learned yet, oldest
+  first."
+  [store]
+  (with-db [conn store]
+    (mapv :url (jdbc/fetch conn "select url from world_coded where learned_at is null
+                                 order by coded_at, url"))))
+
+(defn events-of
+  "The events coded from the articles at `urls`, as world-events gives them."
+  [store urls]
+  (with-db [conn store]
+    (into []
+          (comp (partition-all 500)
+                (mapcat (fn [chunk]
+                          (jdbc/fetch conn (into [(str "select e.*, c.coder from world_events e
+                                                        join world_coded c on c.url = e.url
+                                                        where e.url in (" (str/join ", " (repeat (count chunk) "?")) ")
+                                                        order by e.day, e.url, e.seq")]
+                                                 chunk))))
+                (map (fn [r] (into {:url (:url r) :seq (long (:seq r)) :day (:day r) :date (:date r) :a1 (:a1 r)
+                                    :type (keyword (:type r)) :mode (keyword (:mode r)) :coder (:coder r)}
+                                   (keep (fn [k] (when-let [v (get r k)] [k v])))
+                                   [:s1 :a2 :s2 :adm :quote]))))
+          urls)))
 
 (defn world-model-empty?
   "Whether no world model is stored yet."
