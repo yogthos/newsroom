@@ -20,11 +20,12 @@
 (def user-agent "newsroom (+https://github.com/yogthos/newsroom)")
 
 (defn- with-user-agent
-  "`headers` with newsroom's User-Agent unless they name one, in any case."
+  "`headers` with one User-Agent, under that name: the one they name, in
+  any case, else newsroom's."
   [headers]
-  (if (some #(= "user-agent" (str/lower-case (str %))) (keys headers))
-    headers
-    (assoc headers "User-Agent" user-agent)))
+  (let [ua? #(= "user-agent" (str/lower-case (str %)))
+        named (some (fn [[k v]] (when (ua? k) v)) headers)]
+    (assoc (into {} (remove (comp ua? key)) headers) "User-Agent" (or named user-agent))))
 
 (def max-backoff-ms 60000)
 (def max-attempts 4)

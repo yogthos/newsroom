@@ -19,6 +19,7 @@
             [newsroom.news-spec]
             [newsroom.news-test]
             [newsroom.notes-test]
+            [newsroom.onsets-test]
             [newsroom.pipeline-test]
             [newsroom.podcast-test]
             [newsroom.precedents-test]
@@ -73,7 +74,11 @@
     newsroom.ui-test
     newsroom.walkthrough-test
     newsroom.readers-test
-    newsroom.world-test])
+    newsroom.world-test
+    newsroom.onsets-test
+    newsroom.entities-test
+    newsroom.json-test
+    newsroom.llm-provider-test])
 
 (defn -main [& _]
   (let [{:keys [fail error]} (apply t/run-tests namespaces)]
