@@ -37,7 +37,7 @@
                    {"coup" [(row :year "KEN" dec-2025 0.04) (row :year "s/eastern-africa" dec-2025 0.02) (row :year "world" dec-2025 0.01)
                             (row :quarter-lead "KEN" dec-2025 0.01) (row :half-decade "KEN" dec-2025 0.1)]
                     "currency_crisis" [(row :year "KEN" dec-2025 0.3)]})
-    (let [o (onsets/outlook root #{"coup"})]
+    (let [o (onsets/outlook root #{"coup"} nil)]
       (is (= mar-2026 (:t o)))
       (is (str/starts-with? (:manifest o) "manifests/"))
       (is (= ["coup"] (keys (:kinds o))) "only the eligible kinds")
@@ -45,24 +45,39 @@
           "the year scale's countries: no region, no quarter or half-decade"))))
 
 (deftest no-world-no-outlook
-  (is (nil? (onsets/outlook (fresh-root) #{"coup"}))))
+  (is (nil? (onsets/outlook (fresh-root) #{"coup"} nil))))
 
-(deftest a-change-is-against-the-same-kind-scale-and-place-at-an-earlier-origin
-  (let [root (fresh-root)]
-    (commit-world! root (- dec-2025 3) {"coup" [(row :year "KEN" (- dec-2025 12) 0.02)
-                                               (row :quarter-lead "UGA" (- dec-2025 12) 0.5)]})
-    (commit-world! root (dec dec-2025) {"coup" [(row :year "KEN" (- dec-2025 12) 0.03)]})
-    (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04) (row :year "UGA" dec-2025 0.01)]})
-    (let [[ken uga] (get-in (onsets/outlook root #{"coup"}) [:kinds "coup"])]
-      (is (= {:place "KEN" :origin dec-2025 :p 0.04 :before {:origin (- dec-2025 12) :p 0.03}} ken)
-          "the latest earlier world at a different origin")
-      (is (= {:place "UGA" :origin dec-2025 :p 0.01} uga) "a quarter row is no year row to compare with"))))
+(deftest a-change-is-against-the-world-the-previous-digest-read
+  (let [root (fresh-root)
+        first-m (commit-world! root (- dec-2025 3) {"coup" [(row :year "KEN" (- dec-2025 12) 0.02)
+                                                         (row :quarter-lead "UGA" (- dec-2025 12) 0.5)]})
+        _ (commit-world! root (dec dec-2025) {"coup" [(row :year "KEN" (- dec-2025 12) 0.03)]})
+        _ (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04) (row :year "UGA" dec-2025 0.01)]})
+        previous (first (filter #(clojure.string/starts-with? % (str "manifests/" (- dec-2025 3) "-")) (ws/manifests root)))
+        [ken uga] (get-in (onsets/outlook root #{"coup"} previous) [:kinds "coup"])]
+    (is (= {:place "KEN" :origin dec-2025 :p 0.04 :before {:origin (- dec-2025 12) :p 0.02}} ken)
+        "the exact world the previous digest read, not the nearest earlier one")
+    (is (= {:place "UGA" :origin dec-2025 :p 0.01} uga) "a quarter row is no year row to compare with")
+    (testing "no previous digest, or a world no longer kept: no earlier forecast"
+      (is (nil? (:before (first (get-in (onsets/outlook root #{"coup"} nil) [:kinds "coup"])))))
+      (is (nil? (:before (first (get-in (onsets/outlook root #{"coup"} "manifests/1-00.edn") [:kinds "coup"]))))))
+    (is (some? first-m))))
+
+(deftest a-pruned-previous-world-is-found-in-the-forecast-history
+  (let [root (fresh-root)
+        m (commit-world! root (- dec-2025 3) {"coup" [(row :year "KEN" (- dec-2025 12) 0.02)]})
+        previous (first (ws/manifests root))
+        e (get-in m [:kinds "coup" :forecast])]
+    (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})
+    (spit (io/file root "history.edn") (str (pr-str {:manifest previous :t (- dec-2025 3) :kind "coup" :file (:file e) :sha256 (:sha256 e)}) "\n"))
+    (.delete (io/file root previous))
+    (is (= {:origin (- dec-2025 12) :p 0.02} (:before (first (get-in (onsets/outlook root #{"coup"} previous) [:kinds "coup"])))))))
 
 (deftest a-world-whose-files-dont-check-out-is-refused
   (let [root (fresh-root)
         m (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})]
     (spit (io/file root (get-in m [:kinds "coup" :forecast :file])) "[]")
-    (is (thrown? Exception (onsets/outlook root #{"coup"})))))
+    (is (thrown? Exception (onsets/outlook root #{"coup"} nil)))))
 
 (deftest staleness-is-against-the-period
   (is (not (onsets/stale? {:t mar-2026} "2026-03-31")))
@@ -75,7 +90,7 @@
                            {:place "UGA" :origin dec-2025 :p 0.01}]}}
         b (onsets/block o {:period-end "2026-03-31" :top 10})]
     (is (str/includes? b "within the 24 months after December 2025"))
-    (is (str/includes? b "KEN 4.0% (3.0% at December 2024)"))
+    (is (str/includes? b "KEN 4.0% (3.0% in the previous digest's world, origin December 2024)"))
     (is (str/includes? b "UGA 1.0% (no earlier forecast)"))
     (is (< (str/index-of b "KEN") (str/index-of b "UGA")) "likeliest first")
     (is (str/includes? b "x.edn"))
@@ -85,9 +100,3 @@
     (testing "the top places only"
       (is (not (str/includes? (onsets/block o {:period-end "2026-03-31" :top 1}) "UGA"))))))
 
-(deftest a-forecast-older-than-the-scales-last-origin-is-no-earlier-forecast
-  (let [root (fresh-root)]
-    (commit-world! root (- dec-2025 36) {"coup" [(row :year "KEN" (- dec-2025 36) 0.2)]})
-    (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})
-    (is (= [{:place "KEN" :origin dec-2025 :p 0.04}] (get-in (onsets/outlook root #{"coup"}) [:kinds "coup"]))
-        "three years back is no change since the last year")))
