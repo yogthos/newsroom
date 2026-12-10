@@ -170,6 +170,7 @@
       provider text,
       tldr text,
       created_at text not null,
+      world_manifest text,
       primary key (user_id, kind, period))"
    "digest_sources" "create table if not exists digest_sources (
       user_id integer not null,
@@ -572,6 +573,7 @@
   (let [conn (jdbc/connection (if (re-find #"^sqlite:" uri) uri (str "sqlite:" uri)))]
     ;; databases from before these columns have no place for them
     (add-column! conn "briefings" "tldr" "text")
+    (add-column! conn "digests" "world_manifest" "text")
     (doseq [[column ddl] [["also" "text"] ["vector" "text"] ["story" "text"] ["weight" "real"]
                           ["precedent" "integer not null default 0"] ["note" "text"] ["informs" "text"]
                           ["gap" "text"] ["kind" "text"]]]
@@ -1334,8 +1336,9 @@
 
 (defn save-digest!
   "Store a digest and the sources it was given, replacing whatever the
-  period had, with its `followups` as save-day! keeps a day's."
-  [store {:keys [kind period sources cited markdown model provider tldr followups]}]
+  period had, with its `followups` as save-day! keeps a day's, and the
+  manifest of the onset world it read, if any."
+  [store {:keys [kind period sources cited markdown model provider tldr followups world-manifest]}]
   (let [cited (set cited)
         k (name kind)
         uid (user-id store)]
@@ -1343,9 +1346,9 @@
       (jdbc/atomic conn
         (jdbc/execute! conn ["delete from digest_sources where user_id = ? and kind = ? and period = ?" uid k period])
         (jdbc/execute! conn ["delete from digests where user_id = ? and kind = ? and period = ?" uid k period])
-        (jdbc/execute! conn ["insert into digests (user_id, kind, period, markdown, model, provider, tldr, created_at)
-                              values (?, ?, ?, ?, ?, ?, ?, ?)"
-                             uid k period markdown model provider tldr (now)])
+        (jdbc/execute! conn ["insert into digests (user_id, kind, period, markdown, model, provider, tldr, created_at, world_manifest)
+                              values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                             uid k period markdown model provider tldr (now) world-manifest])
         (doseq [{:keys [n day title url source]} sources]
           (jdbc/execute! conn ["insert into digest_sources (user_id, kind, period, n, day, title, url, source, cited)
                                 values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -1358,7 +1361,8 @@
 
 (defn digest
   "The stored digest, or nil: {:kind :period :markdown :model :provider
-  :tldr :created-at :sources}."
+  :tldr :created-at :world-manifest :sources}, :world-manifest the onset
+  world it read (newsroom.onsets), nil when it read none."
   [store kind period]
   (let [uid (user-id store)]
     (with-db [conn store]
@@ -1371,6 +1375,7 @@
          :provider (:provider d)
          :tldr (:tldr d)
          :created-at (:created_at d)
+         :world-manifest (:world_manifest d)
          :sources (mapv (fn [r] {:n (long (:n r)) :day (:day r) :title (:title r) :url (:url r)
                                  :source (:source r) :cited? (= 1 (:cited r))})
                         (jdbc/fetch conn ["select * from digest_sources where user_id = ? and kind = ? and period = ?

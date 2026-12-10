@@ -90,6 +90,34 @@
                       [kind (with-before root previous kind
                               (sort-by :place (year-rows (ws/read-forecast root m kind))))]))})))
 
+;; --- the world's status ------------------------------------------------------------
+;; The governed job writes, beside each world, root/status/<t>-<sha256>.edn,
+;; named by its content: {:t :manifest :eligible [{:kind :scale :level
+;; :status}] :freshness [{:source :edition :through ...}] :forward {...}}.
+;; It alone says what may be shown: the store has hashes, not grades.
+
+(def ^:private cleared
+  "The one eligibility the digests show: the country-year forecast of a
+  development-eligible kind."
+  {:scale :year :level :country :status :development-eligible})
+
+(defn status
+  "The status written for the world at manifest `current`, or nil when
+  there is none, or none whose content matches the hash in its name."
+  [root current]
+  (let [d (io/file root "status")]
+    (some (fn [f]
+            (let [[_ h] (re-matches #"\d+-([0-9a-f]{64})\.edn" (.getName f))
+                  s (when (and h (= h (ws/sha256 f))) (try (read-string (slurp f)) (catch Throwable _ nil)))]
+              (when (and (map? s) (= current (:manifest s))) s)))
+          (sort-by #(.getName %) (or (seq (.listFiles d)) [])))))
+
+(defn eligible
+  "The kinds the status `s` clears for the digests: development-eligible
+  at the country-year scale, and nothing else."
+  [s]
+  (set (for [e (:eligible s) :when (= cleared (select-keys e (keys cleared)))] (:kind e))))
+
 (defn stale?
   "Whether the world `o` is older than the last month of a period ending on
   `period-end`."
@@ -126,3 +154,38 @@
                                             (month-name (:origin before)) ")")
                                        " (no earlier forecast)")))))))
        "\n"))
+
+(defn- freshness-line [entries]
+  (when (seq entries)
+    (str "Its inputs, as of their latest editions: "
+         (str/join "; " (for [{:keys [source edition through]} entries]
+                          (str source (when edition (str " " edition)) (when through (str ", through " through)))))
+         ".")))
+
+(defn- forward-line [{:keys [scored-origins since]}]
+  (if (and scored-origins (pos? (long scored-origins)))
+    (str "Scored on outcomes at " scored-origins " origins since " (month-name since) ".")
+    "Its forecasts are not yet scored on outcomes after it was made, only on the past it was fitted and tested on."))
+
+(defn section
+  "The onset world's section for a digest of the period ending on
+  `period-end`, from the store at `root`: {:block :manifest}, the manifest
+  read for the digest to record, compared with `previous`, the one the
+  previous digest read; or {:omitted reason} when there is nothing it may
+  show."
+  ([root previous period-end] (section root previous period-end {}))
+  ([root previous period-end {:keys [top] :or {top 10}}]
+   (try
+     (if-let [path (and root (ws/current-path root))]
+       (if-let [s (status root path)]
+         (let [o (outlook root (eligible s) previous)]
+           (if (seq (filter (comp seq val) (:kinds o)))
+             {:manifest path
+              :block (str (block o {:period-end period-end :top top})
+                          "\n" (str/join " " (remove nil? [(freshness-line (:freshness s)) (forward-line (:forward s))]))
+                          "\n")}
+             {:omitted "no kind in the onset world is cleared to show"}))
+         {:omitted "the onset world has no status, so nothing in it is cleared to show"})
+       {:omitted "no onset world has been committed"})
+     (catch Exception e
+       {:omitted (str "the onset world was refused: " (ex-message e))}))))

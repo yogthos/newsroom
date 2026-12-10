@@ -100,3 +100,61 @@
     (testing "the top places only"
       (is (not (str/includes? (onsets/block o {:period-end "2026-03-31" :top 1}) "UGA"))))))
 
+
+;; --- the world's status: what is eligible, how fresh, how it has scored ---------
+
+(defn- write-status!
+  "A status file for the manifest `m` committed under `root`, named by its
+  content as the governed job writes it."
+  [root status]
+  (let [d (io/file root "status") tmp (io/file d "x")]
+    (.mkdirs d)
+    (spit tmp (pr-str status))
+    (let [h (ws/sha256 tmp) f (io/file d (str (:t status) "-" h ".edn"))]
+      (.renameTo tmp f)
+      (str "status/" (.getName f)))))
+
+(def ^:private eligible-coup {:kind "coup" :scale :year :level :country :status :development-eligible})
+
+(deftest the-status-of-the-current-world-says-what-may-be-shown
+  (let [root (fresh-root)
+        _ (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]
+                                        "war_onset" [(row :year "KEN" dec-2025 0.01)]
+                                        "currency_crisis" [(row :year "KEN" dec-2025 0.3)]})
+        current (ws/current-path root)]
+    (write-status! root {:t mar-2026 :manifest current
+                         :eligible [eligible-coup
+                                    {:kind "war_onset" :scale :quarter-lead :level :country :status :development-eligible}
+                                    {:kind "currency_crisis" :scale :year :level :country :status :research}]
+                         :freshness [{:source "V-Dem" :edition "v11.1" :through "2020"}]
+                         :forward {}})
+    (let [s (onsets/status root current)]
+      (is (= #{"coup"} (onsets/eligible s))
+          "only a kind eligible at the country-year scale: another scale's or a research grade authorises nothing")
+      (is (= [{:source "V-Dem" :edition "v11.1" :through "2020"}] (:freshness s))))))
+
+(deftest a-status-for-another-world-or-one-that-doesnt-check-out-is-none
+  (let [root (fresh-root)
+        _ (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})
+        current (ws/current-path root)]
+    (is (nil? (onsets/status root current)) "no status")
+    (write-status! root {:t mar-2026 :manifest "manifests/other.edn" :eligible [eligible-coup]})
+    (is (nil? (onsets/status root current)) "a status for another world")
+    (let [p (write-status! root {:t mar-2026 :manifest current :eligible [eligible-coup]})]
+      (is (some? (onsets/status root current)))
+      (spit (io/file root p) (pr-str {:t mar-2026 :manifest current :eligible [eligible-coup] :x 1}))
+      (is (nil? (onsets/status root current)) "a file whose content isn't its name's hash"))))
+
+(deftest a-digest-section-or-why-there-is-none
+  (let [root (fresh-root)]
+    (is (= {:omitted "no onset world has been committed"} (onsets/section root nil "2026-03-31")))
+    (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})
+    (is (= {:omitted "the onset world has no status, so nothing in it is cleared to show"}
+           (onsets/section root nil "2026-03-31")))
+    (write-status! root {:t mar-2026 :manifest (ws/current-path root) :eligible [eligible-coup]
+                         :freshness [{:source "V-Dem" :edition "v11.1" :through "2020"}] :forward {}})
+    (let [{:keys [block manifest]} (onsets/section root nil "2026-03-31")]
+      (is (= (ws/current-path root) manifest) "the manifest read, for the digest to record")
+      (is (str/includes? block "KEN 4.0%"))
+      (is (str/includes? block "V-Dem v11.1, through 2020") "input freshness")
+      (is (str/includes? block "not yet scored on outcomes after it was made") "forward-scoring status"))))

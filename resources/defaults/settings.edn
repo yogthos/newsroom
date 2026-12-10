@@ -142,6 +142,11 @@
  ;; the smallest rise, in the model's normalized units (not events), that an
  ;; escalation needs to be listed in the briefings, on /world or as a projection
  :world-min-expected-rise 1.0
+ ;; a governed onset world (a bnm world store directory), stepped monthly by
+ ;; a separate job and only read here: the monthly and yearly digests are
+ ;; told its country-year forecasts for the kinds its status clears. nil
+ ;; leaves it out
+ :onset-world nil
 
  ;; the model writes a podcast of a briefing, two hosts talking it through
  ;; in :podcast-segments segments, and the speech engine records it, for

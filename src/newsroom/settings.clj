@@ -196,7 +196,12 @@
                         "quarter; 0 lists every escalation.")}
              {:key :world-sims :type :int :min 10 :max 2000 :default 200
               :doc (str "How many times the outlook is simulated. 200 takes a few minutes over the whole world, "
-                        "on its own once the briefing is filed; 50 is enough for a rough ranking.")}]}
+                        "on its own once the briefing is filed; 50 is enough for a rough ranking.")}
+             {:key :onset-world :type :string :nullable? true :default nil
+              :doc (str "The directory of a governed onset world (a bnm world store), which a separate monthly "
+                        "job steps; newsroom only reads it. The monthly and yearly digests are told its "
+                        "country-year forecasts for the kinds its status clears, against the world the "
+                        "previous digest read. Blank leaves it out.")}]}
    {:title "Podcast"
     :fields [{:key :podcast :type :boolean :default true
               :doc (str "The model writes a podcast of a briefing, the two hosts below talking it through, "

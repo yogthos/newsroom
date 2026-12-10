@@ -67,6 +67,7 @@
             [newsroom.narration :as narration]
             [newsroom.news :as news]
             [newsroom.notes :as notes]
+            [newsroom.onsets :as onsets]
             [newsroom.plugin :as plugin]
             [newsroom.precedents :as precedents]
             [newsroom.progress :as progress]
@@ -1990,6 +1991,10 @@
             _ (when (seq threads)
                 (log! run-id {:text (str "Following " (count threads) " trends the desk found through the period")}))
             built-on (briefings-context store kind from to)
+            onset (when (and (:onset-world config) (#{:month :year} kind))
+                    (onsets/section (:onset-world config) (:world-manifest (store/digest store kind last-period)) to))
+            _ (cond (:block onset) (log! run-id {:text "Giving the model the onset world's country-year forecasts"})
+                    onset (log! run-id {:text (str "The onset world is left out: " (:omitted onset))}))
             record (track-record ctx to nil (set (keep :story lines)))
             _ (when (:block record)
                 (log! run-id {:text "Telling the model how the earlier projections turned out"}))
@@ -2006,12 +2011,13 @@
                     built-on
                     (:block record)
                     (period-web store kind from to)
-                    (outlook-block ctx to nil))
+                    (some->> [(outlook-block ctx to nil) (:block onset)] (remove nil?) seq (str/join "\n\n")))
             llm-config (providers/role-llm config :analyst)
             _ (update-status! run-id assoc :state :analysing :items (count lines)
                               :provider (name (:alias llm-config)) :model (:model llm-config))
             {:keys [answer reply]} (m/? (write-up ctx llm-config prompt (str "the digest for " label)))
-            doc (news/briefing answer numbered)
+            doc (cond-> (news/briefing answer numbered)
+                  (:omitted onset) (str "\n\n*The onset world was left out of this digest: " (:omitted onset) ".*\n"))
             known (set (map :n numbered))
             cited (filterv known (news/citations answer))]
         (let [steps (when (:retrospective config)
@@ -2030,7 +2036,8 @@
                                      :tldr (news/tldr doc)
                                      :model (or (:model reply) (:model llm-config))
                                      :provider (name (:alias llm-config))
-                                     :followups steps})
+                                     :followups steps
+                                     :world-manifest (:manifest onset)})
           (log! run-id {:text (str "Filed the digest for " label ": " (count cited) " of "
                                    (count numbered) " sources cited") :level :ok})
           (m/? (followups-task ctx (name kind) period steps)))

@@ -156,7 +156,11 @@
                                         {:n 2 :day "2026-09-30" :title "B" :url "https://e.com/b" :source "Web"}]
                               :cited [2] :markdown "# Week" :tldr "A week." :model "m" :provider "p"})
       (store/save-digest! db {:kind :month :period "2026-09" :sources [] :cited []
-                              :markdown "# Month" :model "m" :provider "p"})
+                              :markdown "# Month" :model "m" :provider "p"
+                              :world-manifest "manifests/24323-ab.edn"})
+      (is (= "manifests/24323-ab.edn" (:world-manifest (store/digest db :month "2026-09")))
+          "the onset world a digest read, for the next one to compare with")
+      (is (nil? (:world-manifest (store/digest db :week "2026-W40"))) "none read")
       (let [d (store/digest db :week "2026-W40")]
         (is (= "# Week" (:markdown d)))
         (is (= "A week." (:tldr d)))

@@ -1,5 +1,6 @@
 (ns newsroom.pipeline-test
   (:require [bnm.core :as bnm]
+            [bnm.world-store :as ws]
             [clojure.java.io :as io]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
@@ -535,6 +536,53 @@
       (is (not (str/includes? p "Not this.")))
       (is (not (str/includes? p "### 29 September 2026")) "a day its month's digest covers isn't repeated"))
     (is (some? (store/digest st :year "2026")))))
+
+(defn- onset-world!
+  "A governed onset world at `t` under a fresh root, its coup country-year
+  row at `p`, with a status clearing coup (unless `status?` is false)."
+  ([root t p] (onset-world! root t p true))
+  ([root t p status?]
+   (let [rows [{:scale :year :place "KEN" :origin (dec t) :p p :y nil}]
+         m (ws/commit! root {:t t :code "abc"}
+                       {"coup" (assoc (ws/put-kind! root "coup" {:t t :st {:book (sorted-map t {:p 0.1})} :forecasts []})
+                                      :forecast (ws/put-forecast! root "coup" rows))})
+         current (ws/current-path root)]
+     (when status?
+       (let [d (io/file root "status") tmp (io/file d "x")]
+         (.mkdirs d)
+         (spit tmp (pr-str {:t t :manifest current :forward {}
+                            :eligible [{:kind "coup" :scale :year :level :country :status :development-eligible}]}))
+         (.renameTo tmp (io/file d (str t "-" (ws/sha256 tmp) ".edn")))))
+     m)))
+
+(deftest a-monthly-digest-is-told-the-onset-world-and-records-which
+  (let [prompts (atom [])
+        root (let [f (java.io.File/createTempFile "world" "")] (.delete f) (.mkdirs f) (str f))
+        c (-> (digest-ctx (fn [_ req] (swap! prompts conj (-> req :messages first :content))
+                            {:content "# M\n\n## Overview\n\nThe month [1]." :model "fake"}))
+              (assoc-in [:config :onset-world] root))
+        st (:store c)]
+    (store-week! st)
+    (store/save-day! st {:day "2026-10-06" :sources [(stored-source 1 "Federal Reserve holds rates steady" "2026-09-28/1")]
+                         :cited [1] :markdown "d" :model "m" :provider "p"})
+    (testing "with no world the digest goes out without it, and says so"
+      (m/? (pipeline/digest-task c :month "2026-09"))
+      (is (not (str/includes? (last @prompts) "The onset world")))
+      (is (str/includes? (:markdown (store/digest st :month "2026-09")) "no onset world has been committed"))
+      (is (nil? (:world-manifest (store/digest st :month "2026-09")))))
+    (onset-world! root (+ (* 12 2026) 8) 0.03)
+    (m/? (pipeline/digest-task c :month "2026-09"))
+    (let [first-read (:world-manifest (store/digest st :month "2026-09"))]
+      (is (= (ws/current-path root) first-read))
+      (is (str/includes? (last @prompts) "## The onset world"))
+      (is (str/includes? (last @prompts) "KEN 3.0% (no earlier forecast)"))
+      (onset-world! root (+ (* 12 2026) 9) 0.05)
+      (m/? (pipeline/digest-task c :month "2026-10"))
+      (is (str/includes? (last @prompts) "KEN 5.0% (3.0% in the previous digest's world")
+          "against the world September's digest read"))
+    (testing "a weekly digest isn't told it"
+      (m/? (pipeline/digest-task c :week "2026-W40"))
+      (is (not (str/includes? (last @prompts) "The onset world"))))))
 
 (deftest a-digest-reads-days-stored-before-storylines-were-kept
   ;; sources from before storylines and notes: no :story, no vector
