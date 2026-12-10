@@ -154,8 +154,8 @@
                         "When either finds any, the analyst rewrites the briefing with them fixed. One model "
                         "call, two when there is something to fix.")}]}
    {:title "Digests"
-    :fields [{:key :digests :type :keywords :options [:week :month] :default [:week :month]
-              :doc (str "The digests written once a week (Monday to Sunday) or a month is over, ranking "
+    :fields [{:key :digests :type :keywords :options [:week :month :year] :default [:week :month :year]
+              :doc (str "The digests written once a week (Monday to Sunday), a month or a year is over, ranking "
                         "its storylines and saying which are emerging, persistent or fading.")}
              {:key :digest-stories :type :int :min 1 :default 15
               :doc "How many storylines a digest is given."}

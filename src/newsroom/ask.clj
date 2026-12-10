@@ -68,7 +68,7 @@
   (let [path (str path)]
     (or (when-let [[_ day] (re-matches #"/day/(\d{4}-\d{2}-\d{2})" path)]
           (when (news/valid-day? day) {:day day}))
-        (when-let [[_ kind period] (re-matches #"/(week|month)/([0-9W-]+)" path)]
+        (when-let [[_ kind period] (re-matches #"/(week|month|year)/([0-9W-]+)" path)]
           (let [kind (keyword kind)]
             (when (trends/period-range kind period) {:kind kind :period period})))
         (when-let [[_ story] (re-matches #"/story/(\d{4}-\d{2}-\d{2}/\d+)" path)]

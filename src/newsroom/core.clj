@@ -490,6 +490,7 @@
    {:path "/day/:day" :method :get :response day-page}
    {:path "/week/:period" :method :get :response (digest-page :week)}
    {:path "/month/:period" :method :get :response (digest-page :month)}
+   {:path "/year/:period" :method :get :response (digest-page :year)}
    {:path "/stories" :method :get :response #(live % {:stories true})}
    {:path "/record" :method :get :response #(live % {:record true})}
    {:path "/world" :method :get

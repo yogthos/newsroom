@@ -405,7 +405,8 @@
                               kind (cond (nil? name) nil
                                          (news/valid-day? name) :day
                                          (re-matches #"\d{4}-W\d{2}" name) :week
-                                         (re-matches #"\d{4}-\d{2}" name) :month)
+                                         (re-matches #"\d{4}-\d{2}" name) :month
+                                         (re-matches #"\d{4}" name) :year)
                               doc (when (and kind (or (= :day kind) (trends/period-range kind name)))
                                     (slurp f))]
                         :when (and doc
@@ -1231,12 +1232,13 @@
 
 (defn period-label
   "A digest's period the way a reader says it: the week of 28 September
-  2026, or September 2026."
+  2026, September 2026, or 2026."
   [kind period]
   (let [[from _] (trends/period-range kind period)]
     (case kind
       :week (str "the week of " (sources/long-date from))
-      :month (second (str/split (sources/long-date from) #" " 2)))))
+      :month (second (str/split (sources/long-date from) #" " 2))
+      :year (subs from 0 4))))
 
 ;; --- the retrospective ------------------------------------------------------------
 ;; The projections a briefing or digest makes, and those the outlets put
@@ -1861,6 +1863,10 @@
   "About how much of each weekly digest a monthly one reads."
   12000)
 
+(def ^:private month-chars
+  "About how much of each monthly digest a yearly one reads."
+  12000)
+
 (defn- weeks-over
   "The weeks that overlap the days from `from` to `to`, in order."
   [from to]
@@ -1870,8 +1876,8 @@
 
 (defn- briefings-context
   "What a digest is built on, nil when none of it is kept: a week's daily
-  briefings, or a month's weekly digests, with the overviews of the
-  month's days that no weekly digest covers."
+  briefings, a month's weekly digests or a year's monthly digests, with
+  the overviews of the days that none of those digests covers."
   [store kind from to]
   (let [entry (fn [heading text] (when text (str "### " heading "\n\n" text)))
         joined #(some->> % (remove nil?) seq (str/join "\n\n"))
@@ -1904,6 +1910,22 @@
                       "what the weeks' readings got right or wrong in hindsight, and what the month amounts "
                       "to that no single week shows. The first and last weeks may run past the month's "
                       "edges, so keep to what happened within it. Their citations belong to those digests' "
+                      "sources, so cite only the numbered sources below.\n\n")))
+      :year
+      (let [months (keep (fn [mo] (when-let [d (store/digest store :month mo)] [mo d]))
+                         (map #(format "%s-%02d" (subs from 0 4) %) (range 1 13)))
+            covered (fn [day] (some (fn [[mo _]] (= mo (subs day 0 7))) months))
+            monthly (map (fn [[mo d]] (entry (period-label :month mo) (news/body (:markdown d) month-chars 3))) months)
+            daily (map #(entry (sources/long-date (:day %)) (news/overview (:markdown %)))
+                       (remove (comp covered :day) days))]
+        (some->> (joined (concat monthly daily))
+                 (str "## The year's monthly digests\n\n"
+                      "These are the digests of the months of the year, in order, and the overviews of the "
+                      "briefings of any days they don't cover. The reader has read them, so don't retell "
+                      "them or go through the year one month at a time. Read them for what the year amounts "
+                      "to: which movements built across the months and which faded, where the year turned, "
+                      "what the months' readings got right or wrong in hindsight, and what has changed "
+                      "structurally that no single month shows. Their citations belong to those digests' "
                       "sources, so cite only the numbered sources below.\n\n"))))))
 
 (defn- period-web
@@ -1915,7 +1937,7 @@
                            (store/mentions-between store before-from before-to))))
 
 (defn digest-task
-  "Task: write and store the digest of `kind` (:week or :month) for
+  "Task: write and store the digest of `kind` (:week, :month or :year) for
   `period` from what is kept of its days: their coverage, which ranks the
   storylines, the notes kept on those storylines, which the digest cites,
   and the days' standfirsts. A storyline with no notes falls back to its
@@ -1972,7 +1994,7 @@
             _ (when (:block record)
                 (log! run-id {:text "Telling the model how the earlier projections turned out"}))
             _ (when built-on
-                (log! run-id {:text (str "Building on the " (if (= kind :month) "weekly digests" "daily briefings")
+                (log! run-id {:text (str "Building on the " (case kind :month "weekly digests" :year "monthly digests" "daily briefings")
                                          " of " label)}))
             prompt (trends/render-digest-prompt
                     (or (:digest-template ctx) (config/digest-template config))
@@ -2021,7 +2043,7 @@
   no digest yet."
   [store config day]
   (let [days (store/days store)]
-    (vec (for [kind (map keyword (:digests config [:week :month]))
+    (vec (for [kind (map keyword (:digests config [:week :month :year]))
                :when (contains? trends/kinds kind)
                :let [period (trends/previous-period kind day)
                      [from to] (trends/period-range kind period)]

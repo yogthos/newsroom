@@ -103,10 +103,11 @@
  :critique-briefing true
 
  ;; digests written from the stored days: a week's after the week ends
- ;; (Monday to Sunday), a month's after the month does, each ranking the
+ ;; (Monday to Sunday), a month's after the month does and a year's after
+ ;; the year does (built on the monthly digests), each ranking the
  ;; storylines of the period and saying which are emerging, persistent or
  ;; fading, written with the digest prompt. [] turns them off
- :digests [:week :month]
+ :digests [:week :month :year]
  :digest-stories 15
 
  ;; the projections each briefing and digest makes are recorded, and so

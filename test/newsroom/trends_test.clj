@@ -34,7 +34,15 @@
   (is (= "2026-09" (trends/period-of :month "2026-09-30")))
   (is (= ["2028-02-01" "2028-02-29"] (trends/period-range :month "2028-02")))
   (is (nil? (trends/period-range :month "2026-13")))
-  (is (nil? (trends/period-range :year "2026"))))
+  (is (nil? (trends/period-range :decade "2020"))))
+
+(deftest years
+  (is (= "2026" (trends/period-of :year "2026-09-30")))
+  (is (= ["2028-01-01" "2028-12-31"] (trends/period-range :year "2028")))
+  (is (nil? (trends/period-range :year "26")))
+  (is (nil? (trends/period-range :year "nonsense")))
+  (is (= "2025" (trends/previous-period :year "2026-01-01")))
+  (is (= ["2022-01-01" "2025-12-31"] (trends/baseline-range :year "2026"))))
 
 (deftest the-last-whole-period
   (is (= "2026-W40" (trends/previous-period :week "2026-10-05")) "on the Monday after")

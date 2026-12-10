@@ -80,6 +80,7 @@
   (is (= {:day "2026-10-05"} (ask/page-ref "/day/2026-10-05")))
   (is (= {:kind :week :period "2026-W40"} (ask/page-ref "/week/2026-W40")))
   (is (= {:kind :month :period "2026-09"} (ask/page-ref "/month/2026-09")))
+  (is (= {:kind :year :period "2026"} (ask/page-ref "/year/2026")))
   (is (= {:story "2026-10-05/3"} (ask/page-ref "/story/2026-10-05/3")))
   (is (nil? (ask/page-ref "/config")))
   (is (nil? (ask/page-ref "/day/../../etc"))))

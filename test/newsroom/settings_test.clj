@@ -366,7 +366,7 @@
       (is (= {":max-items" "should be at least 1"} (errors "{:max-items 0}")))
       (is (= {":run-at" "isn't in the right form"} (errors "{:run-at \"7am\"}")))
       (is (= {} (errors "{:run-at nil :dupe-threshold nil}")) "a setting that may be off may be nil")
-      (is (= {":digests 0" "should be either :week or :month"} (errors "{:digests [:day]}")))
+      (is (= {":digests 0" "should be either :week, :month or :year"} (errors "{:digests [:day]}")))
       (is (contains? (errors "{:providers {:x {:type :nope}}}") ":providers :x :type"))
       (is (= {":plugins :slack :token" "missing required key"} (errors "{:plugins {:slack {:workspace \"a\"}}}"))))
     (testing "what the schema can't see, the form still does"

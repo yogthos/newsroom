@@ -127,7 +127,13 @@
              (:body (core/app {:uri "/week/2026-W40.md" :request-method :get}))))
       (is (= 404 (:status (core/app {:uri "/month/2026-09.md" :request-method :get}))))
       (is (= 404 (:status (core/app {:uri "/week/2025-W53" :request-method :get}))))
-      (is (= 400 (:status (core/app {:uri "/digest" :query-string "kind=year&period=2026"
+      (store/save-digest! st {:kind :year :period "2025" :sources [] :cited [] :markdown "# The year" :tldr "A year." :model "m" :provider "p"})
+      (is (= 200 (:status (core/app {:uri "/year/2025" :request-method :get}))))
+      (let [page (ui/page st "2026-09-30")]
+        (is (str/includes? page "<h2>Yearly</h2>"))
+        (is (str/includes? page "href=\"/year/2025\""))
+        (is (< (str/index-of page "<h2>Yearly</h2>") (str/index-of page "<h2>Weekly</h2>")) "the longer views come first"))
+      (is (= 400 (:status (core/app {:uri "/digest" :query-string "kind=decade&period=2020"
                                      :request-method :post})))))))
 
 (defn- with-record!

@@ -516,6 +516,26 @@
       (is (not (str/includes? p "Not this.")))
       (is (not (str/includes? p "### 29 September 2026")) "a day its week's digest covers isn't repeated"))))
 
+(deftest a-yearly-digest-builds-on-the-monthly-ones
+  (let [prompts (atom [])
+        c (-> (digest-ctx (fn [_ req] (swap! prompts conj (-> req :messages first :content))
+                            {:content "# M\n\n## Overview\n\nThe month's reading [1]." :model "fake"}))
+              (assoc :digest-template "Digest of {{period}}.\n\n{{briefings}}\n\n{{stories}}"))
+        st (:store c)]
+    (store-week! st)
+    (store/save-day! st {:day "2026-10-06" :sources [] :cited [] :model "m" :provider "p"
+                         :markdown "# Tuesday\n\n## Overview\n\nA day no month covers.\n\n## Politics\n\nNot this."})
+    (m/? (pipeline/digest-task c :month "2026-09"))
+    (m/? (pipeline/digest-task c :year "2026"))
+    (let [p (second @prompts)]
+      (is (str/includes? p "Digest of 2026."))
+      (is (str/includes? p "## The year's monthly digests"))
+      (is (str/includes? p "### September 2026\n\n#### M\n\n##### Overview\n\nThe month's reading."))
+      (is (str/includes? p "### 6 October 2026\n\nA day no month covers.") "a day without a monthly digest gives its overview")
+      (is (not (str/includes? p "Not this.")))
+      (is (not (str/includes? p "### 29 September 2026")) "a day its month's digest covers isn't repeated"))
+    (is (some? (store/digest st :year "2026")))))
+
 (deftest a-digest-reads-days-stored-before-storylines-were-kept
   ;; sources from before storylines and notes: no :story, no vector
   (let [c (digest-ctx (fn [_ _] {:content "# September\n\n## Overview\n\nRates [1]." :model "fake"}))
@@ -583,7 +603,10 @@
           "and September's, which ended the week before")
       (m/? (pipeline/digest-task c :week "2026-W40"))
       (is (= [] (pipeline/due-digests st weekly "2026-10-05")) "a written digest isn't due again")
-      (is (= [] (pipeline/due-digests st (assoc (:config c) :digests []) "2026-10-05")) "[] turns them off"))))
+      (is (= [] (pipeline/due-digests st (assoc (:config c) :digests []) "2026-10-05")) "[] turns them off")
+      (let [yearly (assoc (:config c) :digests [:year])]
+        (is (= [] (pipeline/due-digests st yearly "2026-12-31")) "the year isn't over")
+        (is (= [[:year "2026"]] (pipeline/due-digests st yearly "2027-01-01")))))))
 
 ;; --- story notes -----------------------------------------------------------------
 

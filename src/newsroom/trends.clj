@@ -208,7 +208,7 @@
 
 (def kinds
   "The digests there are, by the span of news each covers."
-  #{:week :month})
+  #{:week :month :year})
 
 (defn- iso-week
   "The ISO year and week of a day: weeks run Monday to Sunday, and the first
@@ -220,11 +220,12 @@
 
 (defn period-of
   "The period of `kind` that `day` falls in: 2026-W40 for a week, 2026-09
-  for a month."
+  for a month, 2026 for a year."
   [kind day]
   (case kind
     :week (let [[y w] (iso-week day)] (format "%d-W%02d" y w))
-    :month (subs day 0 7)))
+    :month (subs day 0 7)
+    :year (subs day 0 4)))
 
 (defn period-range
   "The first and last day of a period, or nil when it isn't one."
@@ -241,6 +242,8 @@
              (when (<= 1 (parse-long mo) 12)
                (let [first-day (java.time.LocalDate/of (parse-long y) (parse-long mo) 1)]
                  [(str first-day) (str (.plusDays first-day (dec (.lengthOfMonth first-day))))])))
+    :year (when (re-matches #"\d{4}" (str period))
+            [(str period "-01-01") (str period "-12-31")])
     nil))
 
 (defn previous-period

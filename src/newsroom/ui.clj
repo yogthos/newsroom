@@ -86,7 +86,7 @@
 (def ^:private listed
   "How many of each kind of digest the sidebar lists, latest first; the
   stepper on a digest's page walks back past them."
-  {:month 12 :week 8})
+  {:year 5 :month 12 :week 8})
 
 (defn- digest-label
   "A digest's name in the sidebar, under its kind's heading."
@@ -94,7 +94,8 @@
   (let [[from _] (trends/period-range kind period)]
     (case kind
       :week (str "Week of " (sources/long-date from))
-      :month (pipeline/period-label kind period))))
+      :month (pipeline/period-label kind period)
+      :year (pipeline/period-label kind period))))
 
 (defn- digest-list
   "The latest digests of `kind`, under their own heading."
@@ -372,6 +373,7 @@
    [narration-line uid]
    (feed-health health)
    (story-list stories current)
+   (digest-list :year "Yearly" digests current)
    (digest-list :month "Monthly" digests current)
    (digest-list :week "Weekly" digests current)
    (history archive current)))
