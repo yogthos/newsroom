@@ -159,11 +159,26 @@
                                        :else " (no earlier forecast)")))))))
        "\n"))
 
-(defn- freshness-line [entries]
+(def ^:private source-names
+  {"vdem" "V-Dem" "pwt" "the Penn World Table" "maddison" "Maddison" "cow-nmc" "COW's NMC"
+   "laeven-valencia" "Laeven-Valencia" "ucdp-acd" "UCDP/PRIO"})
+
+(defn- through-str
+  "A YYYY-MM month as \"January 2026\"; a year or anything else as it is."
+  [s]
+  (if (re-matches #"\d{4}-\d{2}" (str s)) (month-name (month-index s)) s))
+
+(defn- freshness-line
+  "The status's :freshness, as bnm.world-status writes it: each edition with
+  its last data year, then each kind's catalogue coverage."
+  [entries]
   (when (seq entries)
     (str "Its inputs, as of their latest editions: "
-         (str/join "; " (for [{:keys [source edition through]} entries]
-                          (str source (when edition (str " " edition)) (when through (str ", through " through)))))
+         (str/join "; " (for [{:keys [source edition through kind]} entries]
+                          (if kind
+                            (str "the " (kind-name kind) " catalogue" (when through (str ", through " (through-str through))))
+                            (str (get source-names source source) (when edition (str " " edition))
+                                 (when through (str ", through " through))))))
          ".")))
 
 (defn- forward-line [{:keys [scored-origins since]}]

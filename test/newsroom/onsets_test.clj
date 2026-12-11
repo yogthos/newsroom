@@ -152,11 +152,13 @@
     (is (= {:omitted "the onset world has no status, so nothing in it is cleared to show"}
            (onsets/section root nil "2026-03-31")))
     (write-status! root {:t mar-2026 :manifest (ws/current-path root) :eligible [eligible-coup]
-                         :freshness [{:source "V-Dem" :edition "v11.1" :through "2020"}] :forward {}})
+                         :freshness [{:source "vdem" :edition "v11.1" :published "2021-04" :through "2020"}
+                                     {:source "catalogue" :kind "coup" :through "2026-01"}] :forward {}})
     (let [{:keys [block manifest]} (onsets/section root nil "2026-03-31")]
       (is (= (ws/current-path root) manifest) "the manifest read, for the digest to record")
       (is (str/includes? block "KEN 4.0%"))
       (is (str/includes? block "V-Dem v11.1, through 2020") "input freshness")
+      (is (str/includes? block "the coup catalogue, through January 2026") "a catalogue's coverage, by kind")
       (is (str/includes? block "not yet scored on outcomes after it was made") "forward-scoring status"))))
 
 (deftest the-same-origin-is-no-change
