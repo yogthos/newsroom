@@ -158,3 +158,16 @@
       (is (str/includes? block "KEN 4.0%"))
       (is (str/includes? block "V-Dem v11.1, through 2020") "input freshness")
       (is (str/includes? block "not yet scored on outcomes after it was made") "forward-scoring status"))))
+
+(deftest the-same-origin-is-no-change
+  (let [root (fresh-root)
+        _ (commit-world! root (- mar-2026 1) {"coup" [(row :year "KEN" dec-2025 0.03)]})
+        previous (first (ws/manifests root))
+        _ (commit-world! root mar-2026 {"coup" [(row :year "KEN" dec-2025 0.04)]})
+        o (onsets/outlook root #{"coup"} previous)
+        ken (first (get-in o [:kinds "coup"]))]
+    (is (nil? (:before ken)) "a year row at the same origin is no earlier forecast to compare with")
+    (is (:same-origin? ken))
+    (let [b (onsets/block o {:period-end "2026-03-31" :top 10})]
+      (is (str/includes? b "KEN 4.0% (same forecast origin as the previous digest's world)"))
+      (is (not (str/includes? b "3.0%")) "no probability change is shown"))))

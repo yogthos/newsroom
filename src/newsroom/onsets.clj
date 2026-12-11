@@ -63,7 +63,9 @@
 (defn- with-before
   "`rows` each with :before {:origin :p}, the same place's year row in the
   world at manifest `previous`, the one the previous digest read, when that
-  world's forecast is still on disk and has the place."
+  world's forecast is still on disk and has the place at a different origin.
+  At the same origin there is no earlier forecast to compare with: the row
+  is marked :same-origin? instead."
   [root previous kind rows]
   (let [e (previous-forecast root previous kind)
         before (when (and e (.exists (io/file root (first e))))
@@ -71,7 +73,8 @@
     (vec (for [{:keys [place origin p]} rows
                :let [b (get before place)]]
            (cond-> {:place place :origin origin :p p}
-             b (assoc :before {:origin (:origin b) :p (:p b)}))))))
+             (and b (= origin (:origin b))) (assoc :same-origin? true)
+             (and b (not= origin (:origin b))) (assoc :before {:origin (:origin b) :p (:p b)}))))))
 
 (defn outlook
   "The current world under `root`, checked, as {:t :manifest :kinds {kind
@@ -147,12 +150,13 @@
               :let [origin (:origin (first rows))]]
           (str "### " (kind-name kind) ": probability of an onset within the " horizon-months
                " months after " (month-name origin) "\n\n"
-               (str/join "\n" (for [{:keys [place p before]} (take top (sort-by (comp - :p) rows))]
+               (str/join "\n" (for [{:keys [place p before same-origin?]} (take top (sort-by (comp - :p) rows))]
                                 (str "- " place " " (pct p)
-                                     (if before
-                                       (str " (" (pct (:p before)) " in the previous digest's world, origin "
-                                            (month-name (:origin before)) ")")
-                                       " (no earlier forecast)")))))))
+                                     (cond
+                                       before (str " (" (pct (:p before)) " in the previous digest's world, origin "
+                                                   (month-name (:origin before)) ")")
+                                       same-origin? " (same forecast origin as the previous digest's world)"
+                                       :else " (no earlier forecast)")))))))
        "\n"))
 
 (defn- freshness-line [entries]
