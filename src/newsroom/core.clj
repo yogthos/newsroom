@@ -303,7 +303,7 @@
 
 (defn- markdown [doc]
   (if doc
-    {:status 200 :headers {"Content-Type" "text/markdown; charset=utf-8"} :body (:markdown doc)}
+    {:status 200 :headers {"Content-Type" "text/plain; charset=utf-8"} :body (:markdown doc)}
     (not-found)))
 
 (defn- with-md
