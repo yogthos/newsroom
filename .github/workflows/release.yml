@@ -161,8 +161,12 @@ jobs:
       # jolt build loads the static archives into itself to resolve their
       # symbols while it builds, and on Linux it has no C++ runtime of its own
       # for the speech engine's to resolve against, so it is preloaded. The
-      # binary links libstdc++ in statically
+      # binary links libstdc++ in statically. The embedded models are read back
+      # as literals of millions of bytes, which takes more stack than jolt
+      # allows by default on a machine this size, 224 MB of a runner's 7 GB
       - name: Build binary
+        env:
+          JOLT_STACK_LIMIT: 1g
         run: |
           if [ "$RUNNER_OS" = Linux ]; then export LD_PRELOAD="$(g++ -print-file-name=libstdc++.so)"; fi
           jolt build -m newsroom.core -o newsroom

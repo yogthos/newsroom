@@ -27,6 +27,8 @@ jolt build -m newsroom.core -o newsroom
 
 On Linux, with the speech engine built (`jolt tts`, below), the build needs the C++ runtime preloaded: `LD_PRELOAD=$(g++ -print-file-name=libstdc++.so) jolt build -m newsroom.core -o newsroom`.
 
+If the build stops with a `StackOverflowError`, as it can on a machine with less than 32 GB of memory, run it with `JOLT_STACK_LIMIT=1g`: jolt sizes its stack limit by the machine's memory, and the embedded models take a lot of it to compile.
+
 On macOS and Linux, run `jolt lev` once before building, and again after lev's version changes: it builds the kernels of [lev](https://github.com/jlt-commons/lev), which the screening model below runs on, in lev's own checkout, since jolt builds nothing for a dependency.
 
 Or grab a release binary.
