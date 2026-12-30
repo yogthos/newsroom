@@ -1,5 +1,6 @@
 // Mermaid flowchart -> layered, animated Two.js story graph. Renders only while something moves.
 import Two from './two.module.js';
+import { layout, FS, LH, PAD, LABEL_FS, LABEL_LH } from './story-layout.js';
 
 // the page's own tokens, read when the scene is built, so the map follows the
 // palette and the reader's light or dark
@@ -14,57 +15,11 @@ function readPalette(el) {
     force:   { fill: INK, text: BG, weight: 800 }
   };
 }
-const FS = 13, LH = 16, PAD = 10, NW = 164;
 export const KIND_LABEL = { news: 'News', trend: 'Pressure', implied: 'Not yet shown', force: 'Force' };
 
-function wrap(label, maxChars) {
-  const lines = []; let cur = '';
-  for (const w of label.split(' ')) {
-    if ((cur + ' ' + w).trim().length > maxChars && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim();
-  }
-  if (cur) lines.push(cur);
-  return lines;
-}
-
-function layout(g, maxCols) {
-  const colW = 196, rowH = 140, subOff = 86;
-  const N = new Map(g.nodes.map(n => [n.id, n]));
-  const mid = n => n.kind === 'trend' || n.kind === 'implied';
-  const rank = new Map(), visiting = new Set();
-  const r = id => {
-    if (rank.has(id)) return rank.get(id);
-    if (visiting.has(id)) return 1;
-    visiting.add(id); let v = 1;
-    for (const e of g.edges) if (e.to === id && N.get(e.from) && mid(N.get(e.from))) v = Math.max(v, r(e.from) + 1);
-    visiting.delete(id); rank.set(id, v); return v;
-  };
-  g.nodes.forEach(n => mid(n) && r(n.id));
-  const top = Math.max(1, ...rank.values()) + 1;
-  g.nodes.forEach(n => { if (!mid(n)) rank.set(n.id, n.kind === 'force' ? top : 0); });
-  g.nodes.forEach(n => { n.lines = wrap(n.label, Math.floor((NW - PAD * 2) / (FS * 0.54))); n.w = NW; n.h = n.lines.length * LH + PAD * 2; });
-  const rows = [];
-  for (let k = 0; k <= top; k++) { const row = g.nodes.filter(n => rank.get(n.id) === k); if (row.length) rows.push(row); }
-  const nb = new Map(g.nodes.map(n => [n.id, []]));
-  g.edges.forEach(e => { if (N.has(e.from) && N.has(e.to)) { nb.get(e.from).push(N.get(e.to)); nb.get(e.to).push(N.get(e.from)); } });
-  const place = row => {
-    const p = Math.ceil(row.length / maxCols), sp = colW / p;
-    row.forEach((n, i) => { n.x = (i - (row.length - 1) / 2) * sp; n.sub = i % p; });
-  };
-  rows.forEach(place);
-  for (let it = 0; it < 8; it++) {
-    const order = it % 2 ? [...rows].reverse() : rows;
-    order.forEach(row => {
-      row.forEach(n => { const ns = nb.get(n.id); n.bx = ns.length ? ns.reduce((s, m) => s + m.x, 0) / ns.length : n.x; });
-      row.sort((a, b) => a.bx - b.bx); place(row);
-    });
-  }
-  let cursor = 0;
-  rows.forEach(row => {
-    const p = Math.ceil(row.length / maxCols);
-    row.forEach(n => { n.y = -cursor - n.sub * subOff; });
-    cursor += rowH + (p - 1) * subOff;
-  });
-}
+// the width of a text as the page's font draws it
+const ruler = document.createElement('canvas').getContext('2d');
+const measure = (text, size, weight) => { ruler.font = `${weight} ${size}px ${FONT}`; return ruler.measureText(text).width; };
 
 export function createStoryGraph(container, graph, opts = {}) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -86,14 +41,10 @@ export function createStoryGraph(container, graph, opts = {}) {
     if (scene) two.remove(scene);
     readPalette(container);
     mode = narrow() ? 'narrow' : 'wide';
-    layout(graph, narrow() ? 3 : 5);
+    layout(graph, narrow() ? 3 : 5, measure);
     scene = two.makeGroup();
     const eL = new Two.Group(), nL = new Two.Group(), lL = new Two.Group();
     scene.add(eL); scene.add(nL); scene.add(lL);
-    const outs = new Map(), ins = new Map();
-    edges.forEach(e => { (outs.get(e.from) || outs.set(e.from, []).get(e.from)).push(e); (ins.get(e.to) || ins.set(e.to, []).get(e.to)).push(e); });
-    const slot = (list, e, w, key) => { list.sort((a, b) => N.get(a[key]).x - N.get(b[key]).x); const i = list.indexOf(e), k = list.length; return k === 1 ? 0 : (-0.36 + 0.72 * i / (k - 1)) * w; };
-
     graph.nodes.forEach(n => {
       const st = KIND[n.kind] || KIND.trend, grp = new Two.Group();
       grp.translation.set(n.x, n.y);
@@ -111,17 +62,7 @@ export function createStoryGraph(container, graph, opts = {}) {
     });
 
     edges.forEach(e => {
-      const a = N.get(e.from), b = N.get(e.to);
-      let P0, P3, c1, c2;
-      if (a.y > b.y + 1) {
-        P0 = { x: a.x + slot(outs.get(a.id), e, a.w, 'to'), y: a.y - a.h / 2 };
-        P3 = { x: b.x + slot(ins.get(b.id), e, b.w, 'from'), y: b.y + b.h / 2 };
-        const dy = Math.max(30, (P0.y - P3.y) * 0.5);
-        c1 = { x: 0, y: -dy }; c2 = { x: 0, y: dy };
-      } else {
-        P0 = { x: a.x + a.w / 2, y: a.y }; P3 = { x: b.x + b.w / 2, y: b.y };
-        c1 = { x: 90, y: 0 }; c2 = { x: 90, y: 0 };
-      }
+      const { P0, P3, c1, c2 } = e.line;
       const path = new Two.Path([
         new Two.Anchor(P0.x, P0.y, 0, 0, c1.x, c1.y, Two.Commands.move),
         new Two.Anchor(P3.x, P3.y, c2.x, c2.y, 0, 0, Two.Commands.curve)
@@ -144,13 +85,14 @@ export function createStoryGraph(container, graph, opts = {}) {
       }
       eL.add(marker);
       let label = null;
-      if (e.label) {
-        const C1 = { x: P0.x + c1.x, y: P0.y + c1.y }, C2 = { x: P3.x + c2.x, y: P3.y + c2.y };
-        const mx = .125 * P0.x + .375 * C1.x + .375 * C2.x + .125 * P3.x, my = .125 * P0.y + .375 * C1.y + .375 * C2.y + .125 * P3.y;
+      if (e.at) {
+        const { x, y, w, h } = e.at, { lines } = e.text;
         label = new Two.Group();
-        const bgR = new Two.Rectangle(0, 0, e.label.length * 5.7 + 12, 17); bgR.fill = BG; bgR.noStroke();
-        const t = new Two.Text(e.label, 0, 0.5, { family: FONT, size: 11, weight: 400, fill: MUTED, alignment: 'center', baseline: 'middle' });
-        label.add(bgR); label.add(t); label.translation.set(mx, my); label.opacity = 0; lL.add(label);
+        const bgR = new Two.Rectangle(0, 0, w, h); bgR.fill = BG; bgR.noStroke();
+        label.add(bgR);
+        lines.forEach((ln, i) => label.add(new Two.Text(ln, 0, (i - (lines.length - 1) / 2) * LABEL_LH + 0.5,
+          { family: FONT, size: LABEL_FS, weight: 400, fill: MUTED, alignment: 'center', baseline: 'middle' })));
+        label.translation.set(x, y); label.opacity = 0; lL.add(label);
       }
       e.v = { path, marker, parts, label, op: 0, opT: 0, end: 0, on: false, lop: 0, lopT: 0 };
     });
@@ -164,9 +106,12 @@ export function createStoryGraph(container, graph, opts = {}) {
     v.texts.forEach(t => (t.fill = f ? ACCENT_INK : v.st.text));
   }
 
+  // the camera holds the pieces named and, when they show, their labels
   function fit(ids) {
     const ns = ids.map(id => N.get(id)).filter(Boolean);
     if (!ns.length) return;
+    const act = new Set(ids);
+    if (current.labels) edges.forEach(e => { if (e.at && act.has(e.from) && act.has(e.to)) ns.push(e.at); });
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     ns.forEach(n => { x0 = Math.min(x0, n.x - n.w / 2); x1 = Math.max(x1, n.x + n.w / 2); y0 = Math.min(y0, n.y - n.h / 2); y1 = Math.max(y1, n.y + n.h / 2); });
     const sa = safe(), pad = 28;

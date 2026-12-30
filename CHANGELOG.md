@@ -15,6 +15,10 @@
   the script left in lost their pounds and euros, and "$3bn", "the 1990s",
   "the 3rd", "7:30", "10 km" and "3-4 weeks" were read out garbled. Every
   speech engine now gets them in words.
+- **Labels on the day's map no longer cover anything.** An edge's label was
+  drawn at its middle, over whatever box or label was there. Each now has a
+  place of its own on its edge, clear of the boxes, the arrowheads and the
+  other labels, long ones wrap, and rows too tight for theirs move apart.
 
 ## v0.16.1 — 28 November 2026
 

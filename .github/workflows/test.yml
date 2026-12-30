@@ -134,3 +134,8 @@ jobs:
 
       - name: Test
         run: jolt -M:test
+
+      # the map's layout is plain JavaScript, so one system will do
+      - name: Test the map's layout
+        if: runner.os == 'Linux'
+        run: jolt js-test
