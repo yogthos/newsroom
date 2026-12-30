@@ -120,6 +120,11 @@ jobs:
           NEWSROOM_TTS_GPU: ${{ runner.os == 'Linux' && 'vulkan' || '' }}
         run: jolt tts
 
+      # Kanti's samples are the same on every machine, and it needs no files
+      - name: Check Kanti against its references
+        if: runner.os != 'Windows'
+        run: native/build/test-kanti test/golden/kanti
+
       # lev's kernels, built in its checkout, for the screening model; the
       # binary links their archive. Windows has no BLAS for them, and goes
       # without the screening

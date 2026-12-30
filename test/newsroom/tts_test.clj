@@ -103,6 +103,44 @@
       (is (= [[1 2] [2 2]] @progress))
       (is (= 0xff (bit-and (aget mp3 0) 0xff))))))
 
+;; --- Kanti ----------------------------------------------------------------------
+
+(deftest kanti-has-one-voice
+  (is (= ["Kanti"] (tts/voices :kanti)))
+  (is (= "Kanti" (tts/engine-voice :kanti "Hugo")))
+  (is (= "Kanti" (tts/engine-voice :kanti "Martha"))))
+
+(deftest kanti-reads-plain-letters
+  (is (= "Erdogan met Lukasz Dvorak." (tts/plain-letters "Erdoğan met Łukasz Dvořák.")))
+  (is (= "Sao Paulo, Djokovic, Ostergaard" (tts/plain-letters "São Paulo, Đjoković, Østergaard")))
+  (is (= "Strasse" (tts/plain-letters "Straße")))
+  (is (= "It’s “plain”." (tts/plain-letters "It’s “plain”."))))
+
+(deftest kanti-needs-no-files
+  (is (= (tts/available? :kanti) (tts/prepared? :kanti)))
+  (is (= (tts/available? :kanti) (boolean (re-find #"Kanti" (tts/engines-line))))))
+
+(deftest kanti-speaks
+  (if-not (tts/available? :kanti)
+    (println "skipping Kanti's test: the native library is missing")
+    (let [lines [{:voice "Hugo" :text "Good morning, and welcome to the briefing."}
+                 {:voice "Martha" :text "[excited] It's a (((big))) day!"}]
+          progress (atom [])
+          device (atom nil)
+          {:keys [mp3 seconds]} (tts/synthesize lines {:engine :kanti
+                                                       :on-device #(reset! device %)
+                                                       :on-progress (fn [done total] (swap! progress conj [done total]))})]
+      (is (< 1.5 seconds 15))
+      (is (< 4000 (alength mp3)))
+      (is (= [[1 2] [2 2]] @progress))
+      (is (= "CPU" @device))
+      (is (= 0xff (bit-and (aget mp3 0) 0xff)))
+      (testing "the markup isn't read out"
+        (is (= seconds (:seconds (tts/synthesize [(first lines) {:voice "Martha" :text "It's a big day!"}]
+                                                 {:engine :kanti})))))
+      (testing "it stops when it's cancelled"
+        (is (thrown? Exception (tts/synthesize lines {:engine :kanti :cancelled? (constantly true)})))))))
+
 ;; The engine itself, when its native library is built and its files are in
 ;; place: NEWSROOM_TTS_DIR, else the config directory's tts/.
 (deftest the-engine-speaks

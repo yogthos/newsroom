@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Kanti Tiny, a third speech engine.** `:podcast-engine :kanti` records
+  podcasts with [Kanti Tiny](https://github.com/kantiai/kanti-tts), 254 KB
+  of C built into newsroom, on the CPU and with nothing to download. It has
+  one voice, which both hosts speak in.
+
 ## v0.16.1 — 28 November 2026
 
 ### Added

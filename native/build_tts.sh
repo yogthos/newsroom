@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the speech engine, native/newsroom_tts.cpp and native/s3gen.cpp, against
-# llama.cpp (native/llama.cpp, fetched at the pinned commit by the `jolt tts`
+# Build the speech engine, native/newsroom_tts.cpp and native/s3gen.cpp, with
+# Kanti Tiny (native/kanti.cpp, on the source in native/kanti/), against llama.cpp (native/llama.cpp, fetched at the pinned commit by the `jolt tts`
 # task) and LAME (native/lame, built here from its release tarball). Run from
 # the project root.
 #
@@ -22,7 +22,7 @@
 #
 # metal by default on macOS, none elsewhere. llama.cpp is built for the kind
 # of CPU, not the one machine: AVX2 and FMA on x86, NEON on ARM. Also builds
-# native/build/test-s3gen and test-tts, the parity tests.
+# native/build/test-s3gen, test-tts and test-kanti, the parity tests.
 set -e
 L=native/llama.cpp
 B=native/build
@@ -123,7 +123,14 @@ build_llama $MAIN
 LIBS="$(llama_libs $MAIN) $LAME"
 c++ $CXXFLAGS -c native/s3gen.cpp -o "$B/s3gen.o"
 c++ $CXXFLAGS -c native/newsroom_tts.cpp -o "$B/newsroom_tts.o"
-OBJS="$B/s3gen.o $B/newsroom_tts.o"
+# Kanti Tiny. Its results are the same to the sample on every machine as long
+# as the compiler doesn't fuse its multiplies and adds
+for f in kt g2p; do
+  cc -O3 -std=c99 -fPIC -ffp-contract=off '-DKT_WEIGHTS="kt_weights.h"' -c "native/kanti/$f.c" -o "$B/kanti-$f.o"
+done
+c++ $CXXFLAGS -c native/kanti.cpp -o "$B/kanti.o"
+KANTI="$B/kanti.o $B/kanti-kt.o $B/kanti-g2p.o"
+OBJS="$B/s3gen.o $B/newsroom_tts.o $KANTI"
 case "$OS" in
   Darwin)
     c++ -dynamiclib $OBJS $LIBS $(backend_deps $MAIN) -o native/libnewsroom_tts.dylib
@@ -240,4 +247,5 @@ fi
 
 c++ $CXXFLAGS native/test_s3gen.cpp "$B/s3gen.o" $LIBS $(backend_deps $MAIN) -lpthread -o "$B/test-s3gen"
 c++ $CXXFLAGS native/test_tts.cpp $OBJS $LIBS $(backend_deps $MAIN) -lpthread -o "$B/test-tts"
+c++ $CXXFLAGS native/test_kanti.cpp $KANTI -lpthread -o "$B/test-kanti"
 echo "built: native/libnewsroom_tts.* ($MAIN) and the tests in $B"
