@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.17.0 — 30 December 2026
 
 ### Added
 
@@ -8,22 +8,6 @@
   podcasts with [Kanti Tiny](https://github.com/kantiai/kanti-tts), 254 KB
   of C built into newsroom, on the CPU and with nothing to download. It has
   one voice, which both hosts speak in.
-
-### Fixed
-
-- **Figures in a podcast are said with what they count.** Whatever figures
-  the script left in lost their pounds and euros, and "$3bn", "the 1990s",
-  "the 3rd", "7:30", "10 km" and "3-4 weeks" were read out garbled. Every
-  speech engine now gets them in words.
-- **Labels on the day's map no longer cover anything.** An edge's label was
-  drawn at its middle, over whatever box or label was there. Each now has a
-  place of its own on its edge, clear of the boxes, the arrowheads and the
-  other labels, long ones wrap, and rows too tight for theirs move apart.
-
-## v0.16.1 — 28 November 2026
-
-### Added
-
 - **The world model.** With `:world-model` on, once a briefing is filed
   its reports are coded into events, who did what to whom and where, and
   [bayesian-news-model](https://github.com/yogthos/bayesian-news-model)
@@ -42,6 +26,22 @@
   is over, against the base rates, which recalibrates the model. Its
   likeliest escalations are recorded as its projections, judged by the
   retrospective like an outlet's.
+
+### Fixed
+
+- **Figures in a podcast are said with what they count.** Whatever figures
+  the script left in lost their pounds and euros, and "$3bn", "the 1990s",
+  "the 3rd", "7:30", "10 km" and "3-4 weeks" were read out garbled. Every
+  speech engine now gets them in words.
+- **Labels on the day's map no longer cover anything.** An edge's label was
+  drawn at its middle, over whatever box or label was there. Each now has a
+  place of its own on its edge, clear of the boxes, the arrowheads and the
+  other labels, long ones wrap, and rows too tight for theirs move apart.
+- **A briefing downloads as `.md` in Firefox.** It was saved as `.md.md`.
+  Thanks to Kendall Sutton
+  ([#58](https://github.com/yogthos/newsroom/pull/58)).
+
+## v0.16.1 — 28 November 2026
 
 ### Fixed
 
