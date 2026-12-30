@@ -60,7 +60,8 @@
         (is (re-find #"src=\"/js/diagrams.js\?v=[0-9a-f]+\"" page) "the page can draw diagrams")
         (testing "and the day's map, whose modules the page maps to their versions ahead of the first of them"
           (is (re-find #"src=\"/js/walkthrough.js\?v=[0-9a-f]+\"" page))
-          (is (re-find #"(?s)type=\"importmap\".*\"/js/two.module.js\":\"/js/two.module.js\?v=[0-9a-f]+\".*src=\"/js/datastar.js" page)))
+          (is (re-find #"(?s)type=\"importmap\".*\"/js/two.module.js\":\"/js/two.module.js\?v=[0-9a-f]+\".*src=\"/js/datastar.js" page))
+          (is (re-find #"\"/js/story-layout.js\":\"/js/story-layout.js\?v=[0-9a-f]+\"" page)))
         (testing "the reader can collect passages as topics and put them to the analyst"
           (is (re-find #"src=\"/js/topics.js\?v=[0-9a-f]+\"" page))
           (is (re-find #"<aside id=\"topics\" class=\"topics\" hidden[ >]" page))
@@ -242,6 +243,8 @@
         (doseq [[uri type text] [["/js/datastar.js" "application/javascript" "Datastar"]
                                  ["/js/diagrams.js" "application/javascript" "mermaid"]
                                  ["/js/topics.js" "application/javascript" "/ask"]
+                                 ["/js/story-graph.js" "application/javascript" "./story-layout.js"]
+                                 ["/js/story-layout.js" "application/javascript" "export function layout"]
                                  ["/css/style.css" "text/css; charset=utf-8" "--paper"]]]
           (let [resp (core/app {:uri uri :request-method :get})]
             (is (= 200 (:status resp)) uri)

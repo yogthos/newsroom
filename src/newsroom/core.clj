@@ -274,6 +274,7 @@
    "/js/topics.js"   "application/javascript"
    "/js/walkthrough.js" "application/javascript"
    "/js/story-graph.js" "application/javascript"
+   "/js/story-layout.js" "application/javascript"
    "/js/two.module.js" "application/javascript"
    "/css/style.css"  "text/css; charset=utf-8"})
 

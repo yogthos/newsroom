@@ -137,6 +137,10 @@
          serve {:doc "run the newsroom server" :main-opts ["-m" "newsroom.core"]}
          test  "jolt -M:test"
 
+         js-test
+         {:doc "check the layout of the day's map, test/js, with node"
+          :task (shell "node" "--test" "test/js/story-layout.test.mjs")}
+
          tts
          {:doc "fetch llama.cpp at the pinned commit into native/llama.cpp and build the speech engine around it, native/build_tts.sh: the engine newsroom links, on the CPU and on macOS on Metal, and with NEWSROOM_TTS_GPU=cuda|hip|vulkan a GPU plugin beside it (LLAMA_CPP_SRC=path fetches from a local checkout holding that commit)"
           :task (let [rev "0bb496dbd3af0add77ff82c406a915b41e839d56" ; b11400

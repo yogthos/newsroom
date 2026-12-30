@@ -931,12 +931,13 @@
             ;; to it here, ahead of every module, or a browser keeps the last
             [:script {:type "importmap"}
              (walkthrough/script-json {:imports (into {} (map (juxt identity asset))
-                                                      ["/js/story-graph.js" "/js/two.module.js"])})]
+                                                      ["/js/story-graph.js" "/js/story-layout.js" "/js/two.module.js"])})]
             [:title (str title " · The Newsroom")]
             [:script {:type "module" :src (asset "/js/datastar.js")}]
             [:link {:rel "stylesheet" :href (asset "/css/style.css")}]
             (when (:day current)
               (list [:link {:rel "modulepreload" :href (asset "/js/two.module.js")}]
+                    [:link {:rel "modulepreload" :href (asset "/js/story-layout.js")}]
                     [:link {:rel "modulepreload" :href (asset "/js/story-graph.js")}]))]
            [:body
             [:div.layout
