@@ -143,6 +143,11 @@ jobs:
           NEWSROOM_TTS_GPU: ${{ runner.os == 'Linux' && 'vulkan' || '' }}
         run: jolt tts
 
+      # Kanti's samples are the same on every machine, and it needs no files
+      - name: Check Kanti against its references
+        if: runner.os != 'Windows'
+        run: native/build/test-kanti test/golden/kanti
+
       # lev's kernels, built in its checkout, for the screening model; the
       # binary links their archive. Windows has no BLAS for them, and goes
       # without the screening
@@ -176,6 +181,11 @@ jobs:
           cp "$exe" README.md CHANGELOG.md "$name/"
           cp examples/config.edn "$name/config.example.edn"
           cp -r plugins "$name/plugins"
+          # Kanti is in the binary, and its licences go with every copy
+          if [ "$RUNNER_OS" != Windows ]; then
+            mkdir -p "$name/licenses/kanti"
+            cp native/kanti/LICENSE native/kanti/NOTICE native/kanti/CMUDICT-LICENSE "$name/licenses/kanti/"
+          fi
           # the speech engine's plugins, the GPU one and the small engine with
           # ONNX Runtime, under the name it links, and espeak-ng's English
           # data, which newsroom loads from the config directory's

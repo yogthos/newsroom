@@ -62,3 +62,8 @@ if [ -f plugins/speech/libnewsroom_tts_mini.so ] || [ -f plugins/speech/libnewsr
   grep -q "speech engines: .*KittenTTS mini" smoke.log || { echo "smoke: the small speech engine didn't load"; exit 1; }
   echo "smoke: loaded the small speech engine"
 fi
+# Kanti is linked into every binary that has a speech engine
+if grep -q "speech engines: .*KittenTTS 2" smoke.log; then
+  grep -q "speech engines: .*Kanti Tiny" smoke.log || { echo "smoke: Kanti isn't in the binary"; exit 1; }
+  echo "smoke: Kanti is in the binary"
+fi

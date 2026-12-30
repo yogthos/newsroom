@@ -90,8 +90,8 @@
 
  :jolt/build {:embed ["resources"]}
 
- ;; the speech engine behind newsroom.tts: llama.cpp, the S3 decoder on ggml
- ;; and LAME, built by `jolt tts` into native/. Optional at runtime: without
+ ;; the speech engine behind newsroom.tts: llama.cpp, the S3 decoder on ggml,
+ ;; Kanti Tiny and LAME, built by `jolt tts` into native/. Optional at runtime: without
  ;; it there are no podcasts. `jolt build` links the archive in, with the C++
  ;; runtime and, on macOS, the Metal frameworks it needs. A GPU plugin for
  ;; CUDA, HIP or Vulkan is loaded by newsroom.tts itself, when it's there
@@ -189,6 +189,11 @@
                     (throw (ex-info (str "no model files in " dir) {})))
                   (shell "native/build/test-mini" (str dir "/kitten_tts_mini_v0_8.onnx") (str dir "/voices.npz")
                          (str dir "/config.json") "native/espeak-ng-data" "test/golden/mini" "native/build/mini.raw"))}
+
+         kanti-test
+         {:doc "check Kanti Tiny against test/golden/kanti, upstream's 50 reference sentences: the samples and the checksum of each. Needs `jolt tts`, and no model files"
+          :depends [tts]
+          :task (shell "native/build/test-kanti" "test/golden/kanti")}
 
          mini-golden
          {:doc "regenerate test/golden/mini from the upstream kittenml package (dev/mini_golden.py through uv), with ESPEAK_LIBRARY and ESPEAK_DATA_PATH naming an espeak-ng 1.52.0 when the wheel's can't find its data, as on macOS"

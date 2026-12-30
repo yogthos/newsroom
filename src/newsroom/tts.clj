@@ -24,7 +24,12 @@
   through ONNX Runtime with espeak-ng for its phonemes. It reads no markup,
   so the tags are taken out (`without-markup`), and a host's voice it
   doesn't have is mapped to one it does (`engine-voice`). Its files are
-  fetched as they are, into tts/mini/."
+  fetched as they are, into tts/mini/.
+
+  Kanti Tiny (:engine :kanti) is smaller still: C source in native/kanti/,
+  its voice included, linked into newsroom with the main engine, so it
+  fetches nothing. It runs on the CPU, reads no markup and has one voice,
+  which every host speaks in."
   (:require [clojure.java.io :as io]
             [clojure.string :as str]
             [jolt.ffi :as ffi]
@@ -145,6 +150,14 @@
 (ffi/defcfn mini-speak* "nrttsm_speak" [:pointer :pointer :pointer :float] :int :blocking)
 (ffi/defcfn mini-audio* "nrttsm_audio" [:pointer] :pointer)
 
+;; Kanti Tiny (native/kanti.cpp) is in the linked engine's library, on the
+;; CPU whether or not the GPU plugin loaded.
+
+(ffi/defcfn kanti-open* "nrttsk_open" [] :pointer)
+(ffi/defcfn kanti-free* "nrttsk_free" [:pointer] :void)
+(ffi/defcfn kanti-speak* "nrttsk_speak" [:pointer :pointer :uint32] :int :blocking)
+(ffi/defcfn kanti-audio* "nrttsk_audio" [:pointer] :pointer)
+
 ;; --- the model's files ---------------------------------------------------------
 
 (def ^:private kitten "https://huggingface.co/KittenML/kitten-tts-2/resolve/f2eee74f4467855ad58fe16f1fb7b7df473263fd/")
@@ -184,24 +197,30 @@
 
 (defn- mini-file [name] (io/file (mini-home) name))
 
-(defn prepared?
-  "Whether the files `engine`, :kitten-2 (the default) or :kitten-mini,
-  loads are all in place."
-  ([] (prepared? :kitten-2))
-  ([engine]
-   (if (= :kitten-mini engine)
-     (every? (fn [[name {:keys [size]}]]
-               (let [f (mini-file name)] (and (.exists f) (or (nil? size) (= size (.length f))))))
-             mini-downloads)
-     (every? #(.exists (file-of %)) (keys engine-files)))))
-
 (defn available?
-  "Whether speech can be made with `engine`: its native library is loaded,
-  and for the mini engine its plugin too. The model's files are fetched the
-  first time it is."
+  "Whether speech can be made with `engine`, :kitten-2 (the default),
+  :kitten-mini or :kanti: its native library is loaded, and for the mini
+  engine its plugin too. The KittenTTS models' files are fetched the first
+  time it is."
   ([] (available? :kitten-2))
   ([engine]
-   (and (native?) (or (not= :kitten-mini engine) (boolean @mini)))))
+   (and (native?)
+        (case engine
+          :kitten-mini (boolean @mini)
+          :kanti (some? (ffi/find-symbol "nrttsk_open"))
+          true))))
+
+(defn prepared?
+  "Whether what `engine`, :kitten-2 (the default), :kitten-mini or :kanti,
+  loads is all in place. Kanti has no files, only its library."
+  ([] (prepared? :kitten-2))
+  ([engine]
+   (case engine
+     :kitten-mini (every? (fn [[name {:keys [size]}]]
+                            (let [f (mini-file name)] (and (.exists f) (or (nil? size) (= size (.length f))))))
+                          mini-downloads)
+     :kanti (available? :kanti)
+     (every? #(.exists (file-of %)) (keys engine-files)))))
 
 (defn engines-line
   "What startup says of the speech engines it can record with, and, when
@@ -210,7 +229,8 @@
   ([config]
    (let [engines (cond-> []
                    (native?) (conj (if @plugin "KittenTTS 2 (with the GPU plugin)" "KittenTTS 2"))
-                   (available? :kitten-mini) (conj "KittenTTS mini"))]
+                   (available? :kitten-mini) (conj "KittenTTS mini")
+                   (available? :kanti) (conj "Kanti Tiny"))]
      (str "speech engines: " (if (seq engines) (str/join ", " engines) "none, so no podcasts")
           (when (false? (:podcast config)) " (podcasts are off)")))))
 
@@ -337,6 +357,99 @@
         w (number-words (parse-long whole))]
     (if (str/blank? frac) w (str w " point " (digits-words frac)))))
 
+(defn- ordinal-words
+  "3 is third, 21 twenty-first."
+  [n]
+  (str/replace (number-words n) #"[a-z]+$"
+               (fn [w]
+                 (or ({"one" "first" "two" "second" "three" "third" "five" "fifth" "eight" "eighth"
+                       "nine" "ninth" "twelve" "twelfth"} w)
+                     (if (str/ends-with? w "y") (str (subs w 0 (dec (count w))) "ieth") (str w "th"))))))
+
+(def ^:private decades
+  ["hundreds" "tens" "twenties" "thirties" "forties" "fifties" "sixties" "seventies" "eighties" "nineties"])
+
+(defn- decade-words
+  "The 1990s are the nineteen nineties, the 2000s the two thousands."
+  [century decade]
+  (if (= [20 0] [century decade]) "two thousands" (str (number-words century) " " (decades decade))))
+
+(def ^:private currencies
+  "A currency's sign, with one and more of it, and of its hundredth."
+  {"$" ["dollar" "dollars" "cent" "cents"]
+   "£" ["pound" "pounds" "penny" "pence"]
+   "€" ["euro" "euros" "cent" "cents"]
+   "¥" ["yen" "yen" nil nil]})
+
+(def ^:private scales
+  {"k" "thousand" "m" "million" "mn" "million" "b" "billion" "bn" "billion" "tn" "trillion" "trn" "trillion"})
+
+(defn- money-words
+  "An amount as it is said: $1.50 is one dollar and fifty cents, £3bn three
+  billion pounds, and $3-4bn, with its other end `to`, three to four billion
+  dollars."
+  [sign n to scale]
+  (let [[one many cent cents] (currencies sign)
+        scale (some-> scale str/lower-case)
+        scale (get scales scale scale)
+        [whole frac] (str/split n #"\." 2)]
+    (cond
+      (or to scale) (str (read-number n) (when to (str " to " (read-number to))) (when scale (str " " scale)) " " many)
+      (and cent frac (= 2 (count frac)))
+      (let [c (parse-long frac)]
+        (str (read-number whole) " " (if (= "1" whole) one many)
+             (when (pos? c) (str " and " (number-words c) " " (if (= 1 c) cent cents)))))
+      :else (str (read-number n) " " (if (= "1" n) one many)))))
+
+(def ^:private units
+  "What a unit after a number is called, one and more of it."
+  {"km/h" ["kilometer per hour" "kilometers per hour"] "kph" ["kilometer per hour" "kilometers per hour"]
+   "mph" ["mile per hour" "miles per hour"]
+   "km" ["kilometer" "kilometers"] "cm" ["centimeter" "centimeters"] "mm" ["millimeter" "millimeters"]
+   "kg" ["kilogram" "kilograms"]
+   "GWh" ["gigawatt hour" "gigawatt hours"] "MWh" ["megawatt hour" "megawatt hours"]
+   "kWh" ["kilowatt hour" "kilowatt hours"]
+   "GW" ["gigawatt" "gigawatts"] "MW" ["megawatt" "megawatts"] "kW" ["kilowatt" "kilowatts"]
+   "°C" ["degree Celsius" "degrees Celsius"] "°F" ["degree Fahrenheit" "degrees Fahrenheit"]})
+
+(defn- time-words
+  "A clock time: 7:30 is seven thirty, 9:05 nine oh five, 10:00 ten o'clock,
+  or ten am when `half` says so."
+  [hour minutes half]
+  (let [h (parse-long hour), m (parse-long minutes), half (some->> half str/trim (str " "))]
+    (cond
+      (and (zero? m) half) (str (number-words h) half)
+      (zero? m) (cond (zero? h) "midnight"
+                      (<= h 12) (str (number-words h) " o'clock")
+                      :else (str (number-words h) " hundred"))
+      :else (str (number-words h) (if (< m 10) " oh " " ") (number-words m) half))))
+
+(defn- figures
+  "`s` with its figures written out along with what they count: money,
+  ranges, percentages, units, clock times, years, decades and ordinals."
+  [s]
+  (-> s
+      (str/replace #"([A-Za-z])([$£€¥]\d)" (fn [[_ a b]] (str a " " b)))
+      (str/replace #"(?i)([$£€¥])(\d+(?:,\d{3})*(?:\.\d+)?)(?:\s*[-–]\s*[$£€¥]?(\d+(?:,\d{3})*(?:\.\d+)?))?(?:\s*(thousand|million|billion|trillion|bn|mn|tn|trn)\b|([kmb])\b)?"
+                   (fn [[_ sign n to scale short]] (money-words sign n to (or scale short))))
+      (str/replace #"(?<![\d.,\-–])(\d+(?:,\d{3})*(?:\.\d+)?)\s*[-–]\s*(\d+(?:,\d{3})*(?:\.\d+)?)(?![\d]|[-–.,]\d)"
+                   (fn [[_ a b]] (str a " to " b)))
+      (str/replace #"\b([01]?\d|2[0-3]):([0-5]\d)\b(?::[0-5]\d\b)?(\s*(?i:[ap]\.m\.|[ap]m\b))?"
+                   (fn [[_ h m half]] (time-words h m half)))
+      (str/replace #"\b(\d+):(\d+)\b" (fn [[_ a b]] (str a " to " b)))
+      (str/replace #"(\d+(?:,\d{3})*(?:\.\d+)?)\s*(km/h|kph|mph|km|cm|mm|kg|GWh|MWh|kWh|GW|MW|kW|°C|°F)(?![A-Za-z/])"
+                   (fn [[_ n unit]] (str (read-number n) " " ((units unit) (if (= "1" n) 0 1)))))
+      (str/replace #"(\d+(?:,\d{3})*(?:\.\d+)?)\s*%" (fn [[_ n]] (str (read-number n) " percent")))
+      (str/replace #"\b(1[1-9]|20)(\d)0s\b" (fn [[_ c d]] (decade-words (parse-long c) (parse-long d))))
+      (str/replace #"['’]?\b([2-9])0s\b" (fn [[_ d]] (decades (parse-long d))))
+      (str/replace #"\b(\d{1,3}(?:,\d{3})+|\d+)(?:st|nd|rd|th)\b"
+                   (fn [[_ n]] (ordinal-words (parse-long (str/replace n "," "")))))
+      (str/replace #"\b(1[1-9]\d\d|20\d\d)\b(?![,.]\d)" (fn [[_ y]] (year-words (parse-long y))))
+      ;; G7, 5G: the number is a word of its own
+      (str/replace #"([A-Za-z])(\d)" (fn [[_ a b]] (str a " " b)))
+      (str/replace #"(\d)([A-Za-z])" (fn [[_ a b]] (str a " " b)))
+      (str/replace #"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?" read-number)))
+
 (def ^:private tag-re
   #"\[(?:mundane|nervous|tender|angry|excited|stern|sad|contemplative|surprised|joyful)\]|\(\(\([^()\n]{1,80}\)\)\)")
 
@@ -373,7 +486,7 @@
 
 (defn spoken
   "`text` written out the way it is spoken, for the model: numbers, money,
-  percentages and years in words, dashes and ellipses as commas, a bracket
+  percentages, units, times and years in words (`figures`), dashes and ellipses as commas, a bracket
   that isn't one of the model's tags as an aside, the first letter
   capitalized and a closing mark at the end. A vocal event like <laugh>
   goes, since the model would say it."
@@ -384,12 +497,8 @@
               (str/replace #"(?:\.\s+){2,}\.|…|\.\.\." ", ")
               (str/replace #"\[([^\[\]\n]{1,400})\]|<([^<>\n]{1,60})>|\(([^()\n]{1,400})\)"
                            (fn [[_ a b c]] (str ", " (str/trim (or a b c)) ",")))
+              figures
               (str/replace #"\s*(?:—|–|--)\s*" ", ")
-              (str/replace #"\$(\d[\d,]*(?:\.\d+)?)\s*(million|billion|trillion)?"
-                           (fn [[_ n scale]] (str (read-number n) (when scale (str " " scale)) " dollars")))
-              (str/replace #"(\d[\d,]*(?:\.\d+)?)\s*%" (fn [[_ n]] (str (read-number n) " percent")))
-              (str/replace #"\b(1[1-9]\d\d|20\d\d)\b(?![,.]\d)" (fn [[_ y]] (year-words (parse-long y))))
-              (str/replace #"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?" read-number)
               (str/replace #",\s*([,.!?;:])" "$1")
               (str/replace #",\s*,+" ", ")
               (str/replace #"\s+([,.!?;:])" "$1")
@@ -495,27 +604,31 @@
 
 (defn voices
   "The names of `engine`'s built-in voices, in the model's order: :kitten-2
-  (the default) or :kitten-mini."
+  (the default), :kitten-mini or :kanti."
   ([] (voices :kitten-2))
   ([engine]
-   (if (= :kitten-mini engine)
-     ["Bella" "Jasper" "Luna" "Bruno" "Rosie" "Hugo" "Kiki" "Leo"]
+   (case engine
+     :kanti ["Kanti"]
+     :kitten-mini ["Bella" "Jasper" "Luna" "Bruno" "Rosie" "Hugo" "Kiki" "Leo"]
      ["Bella" "Jasper" "Luna" "Bruno" "Rosie" "Hugo" "Kiki" "Leo" "Matthew" "Elliot" "Willow" "Dolores"
-   "Victor" "Dante" "Alfred" "Saoirse" "Claire" "Raven" "Marcus" "Herbert" "Diana" "Laurence" "Maeve"
-   "Walter" "Edith" "Miles" "Grace" "Reginald" "Iris" "Frank" "Serena" "Julian" "Eleanor" "Otis"
-   "Vincent" "Martha" "Sable" "Victoria"])))
+      "Victor" "Dante" "Alfred" "Saoirse" "Claire" "Raven" "Marcus" "Herbert" "Diana" "Laurence" "Maeve"
+      "Walter" "Edith" "Miles" "Grace" "Reginald" "Iris" "Frank" "Serena" "Julian" "Eleanor" "Otis"
+      "Vincent" "Martha" "Sable" "Victoria"])))
 
 (defn engine-voice
   "The voice `engine` speaks a host's `voice`, a KittenTTS 2 name, in: its
-  own, when it has it, else its deepest of the same sex."
+  own, when it has it, else its deepest of the same sex, or the only one it
+  has."
   [engine voice]
-  (cond
-    (some #{voice} (voices engine)) voice
-    (female voice) "Luna"
-    :else "Bruno"))
+  (let [has (voices engine)]
+    (cond
+      (some #{voice} has) voice
+      (= 1 (count has)) (first has)
+      (female voice) "Luna"
+      :else "Bruno")))
 
 (defn without-markup
-  "`text` without KittenTTS 2's markup, which the mini engine would read
+  "`text` without KittenTTS 2's markup, which the smaller engines would read
   out: its [emotion] tags go, and (((emphasis))) is plain."
   [text]
   (-> text
@@ -523,6 +636,19 @@
       (str/replace #"\(\(\(([^()\n]{1,80})\)\)\)" "$1")
       (str/replace #"\s{2,}" " ")
       str/trim))
+
+(def ^:private letters
+  "The Latin letters that aren't another with a mark on it, plain."
+  {"ß" "ss" "ẞ" "SS" "æ" "ae" "Æ" "AE" "œ" "oe" "Œ" "OE" "ø" "o" "Ø" "O" "ł" "l" "Ł" "L" "đ" "d" "Đ" "D"
+   "ð" "d" "Ð" "D" "þ" "th" "Þ" "Th" "ħ" "h" "Ħ" "H" "ı" "i" "ə" "a" "Ə" "A"})
+
+(defn plain-letters
+  "`text` with its accented letters plain, as Kanti wants a name: it drops
+  most letters outside ASCII and breaks the word there."
+  [text]
+  (-> (java.text.Normalizer/normalize (str text) java.text.Normalizer$Form/NFD)
+      (str/replace #"[\u0300-\u036F]" "")
+      (str/replace #"[ßẞæÆœŒøØłŁđĐðÐþÞħĦıəƏ]" letters)))
 
 (defn- encoded
   "The MP3 `write` puts the audio in, handed the encoder: {:mp3 :seconds}."
@@ -591,8 +717,28 @@
                    (when watch @watch))))))))
       (finally (free* h)))))
 
+(defn- speak-plain
+  "The MP3 of `lines` from an engine that reads no markup. `speak` is
+  handed an arena, a line's voice and a chunk of its text, and answers the
+  audio, {:pcm pointer :samples n}, no samples when it has nothing it can
+  say, or an {:error}."
+  [lines {:keys [on-progress cancelled?]} speak]
+  (let [total (count lines)]
+    (encoded
+     (fn [e]
+       (doseq [[i {:keys [voice text]}] (map-indexed vector lines)
+               :let [parts (chunks (without-markup (spoken text)))]]
+         (doseq [[j part] (map-indexed vector parts)]
+           (when (and cancelled? (cancelled?)) (cancelled!))
+           (ffi/with-arena [a]
+             (let [{:keys [pcm samples error]} (speak a voice part)]
+               (when error (throw (ex-info (str "could not speak a line: " error) {:line i})))
+               (mp3-add-pcm* e pcm (int samples)
+                             (int (if (= j (dec (count parts))) line-gap-ms chunk-gap-ms))))))
+         (when on-progress (on-progress (inc i) total)))))))
+
 (defn- synthesize-mini
-  [lines {:keys [on-progress on-status on-device cancelled? threads]}]
+  [lines {:keys [on-status on-device threads] :as opts}]
   (prepare-mini! (or on-status (fn [_])))
   (let [h (ffi/with-arena [a]
             (mini-open* (ffi/string->ptr a (.getPath (mini-file "kitten_tts_mini_v0_8.onnx")))
@@ -605,29 +751,37 @@
       (when (zero? (mini-ok* h))
         (throw (ex-info (str "could not load the small speech engine: " (mini-error* h)) {})))
       (when on-device (on-device "CPU"))
-      (let [total (count lines)]
-        (encoded
-         (fn [e]
-           (ffi/with-arena [a]
-             (doseq [[i {:keys [voice text]}] (map-indexed vector lines)
-                     :let [parts (chunks (without-markup (spoken text)))]]
-               (doseq [[j part] (map-indexed vector parts)]
-                 (when (and cancelled? (cancelled?)) (cancelled!))
-                 (let [n (mini-speak* h (ffi/string->ptr a (engine-voice :kitten-mini voice))
-                                      (ffi/string->ptr a part) (double 1.0))]
-                   (when (neg? n)
-                     (throw (ex-info (str "could not speak a line: " (mini-error* h)) {:line i})))
-                   (mp3-add-pcm* e (mini-audio* h) (int n)
-                                 (int (if (= j (dec (count parts))) line-gap-ms chunk-gap-ms)))))
-               (when on-progress (on-progress (inc i) total)))))))
+      (speak-plain lines opts
+                   (fn [a voice part]
+                     (let [n (mini-speak* h (ffi/string->ptr a (engine-voice :kitten-mini voice))
+                                          (ffi/string->ptr a part) (double 1.0))]
+                       (if (neg? n) {:error (mini-error* h)} {:pcm (mini-audio* h) :samples n}))))
       (finally (mini-free* h)))))
+
+(def ^:private kanti-seed
+  "The seed upstream's reference results are made with."
+  0x5EED1234)
+
+(defn- synthesize-kanti
+  [lines {:keys [on-device seed] :or {seed kanti-seed} :as opts}]
+  (when-not (available? :kanti)
+    (throw (ex-info "the Kanti speech engine isn't in this build" {})))
+  (let [h (kanti-open*)]
+    (when (zero? (ffi/address h)) (throw (ex-info "out of memory starting the Kanti speech engine" {})))
+    (try
+      (when on-device (on-device "CPU"))
+      (speak-plain lines opts
+                   (fn [a _voice part]
+                     (let [n (kanti-speak* h (ffi/string->ptr a (plain-letters part)) seed)]
+                       (if (neg? n) {:error "out of memory"} {:pcm (kanti-audio* h) :samples n}))))
+      (finally (kanti-free* h)))))
 
 (defn synthesize
   "The MP3 of `lines`, [{:voice :text}], spoken in order with a short
   pause between them: {:mp3 bytes :seconds audio-length}. `opts`:
-  :engine, :kitten-2 (the default) or :kitten-mini, the small one, which
-  runs on the CPU and speaks a voice it doesn't have in its nearest
-  (`engine-voice`), :on-progress, called with the lines done and the total
+  :engine, :kitten-2 (the default), or :kitten-mini or :kanti, the small
+  ones, which run on the CPU and speak a voice they don't have in their
+  nearest (`engine-voice`), :on-progress, called with the lines done and the total
   as each is spoken, :on-status, told what the engine is doing while it
   fetches and converts its files, :on-device, told what it runs on once it
   has loaded (see `device-name`), :cancelled?, a function checked as the
@@ -635,6 +789,7 @@
   :auto (the GPU when one comes up, else the CPU) or :cpu, :threads and
   :seed. Throws when speech isn't available."
   [lines opts]
-  (if (= :kitten-mini (:engine opts))
-    (synthesize-mini lines opts)
+  (case (:engine opts)
+    :kitten-mini (synthesize-mini lines opts)
+    :kanti (synthesize-kanti lines opts)
     (synthesize-kitten-2 lines opts)))

@@ -32,6 +32,40 @@
     (is (tts/expression? "It's (((big))) news."))
     (is (not (tts/expression? "A plain line [3] about x < 5.")))))
 
+(deftest figures-are-read-with-what-they-count
+  (doseq [[written said]
+          {"It cost £3 million." "It cost three million pounds."
+           "It cost €3.5bn." "It cost three point five billion euros."
+           "It cost £500m and $3bn." "It cost five hundred million pounds and three billion dollars."
+           "It cost $1." "It cost one dollar."
+           "It hit $81, up from 7%, or 10 km." "It hit eighty-one dollars, up from seven percent, or ten kilometers."
+           "It cost $1.50." "It cost one dollar and fifty cents."
+           "It cost £2.05." "It cost two pounds and five pence."
+           "It cost $3-4 billion." "It cost three to four billion dollars."
+           "It cost $2,000 in 2026." "It cost two thousand dollars in twenty twenty-six."
+           "It rose 10-15%." "It rose ten to fifteen percent."
+           "It took 3–4 weeks." "It took three to four weeks."
+           "It ran 1990-1995." "It ran nineteen ninety to nineteen ninety-five."
+           "In the 1990s, it grew." "In the nineteen nineties, it grew."
+           "In the 2000s and 2010s." "In the two thousands and twenty tens."
+           "In the '80s." "In the eighties."
+           "On the 3rd and the 21st." "On the third and the twenty-first."
+           "The 12th, 20th and 100th." "The twelfth, twentieth and one hundredth."
+           "It is 10 km away." "It is ten kilometers away."
+           "It weighs 50kg at 1 km." "It weighs fifty kilograms at one kilometer."
+           "Winds of 80 km/h or 50 mph." "Winds of eighty kilometers per hour or fifty miles per hour."
+           "It hit 40°C, or 104 °F." "It hit forty degrees Celsius, or one hundred and four degrees Fahrenheit."
+           "At 7:30 pm." "At seven thirty pm."
+           "At 9:05 and 10:00." "At nine oh five and ten o'clock."
+           "At 9:00 am." "At nine am."
+           "They won 2:1." "They won two to one."
+           "A 5G mast." "A five G mast."
+           "The G7 met in Q3." "The G seven met in Q three."
+           "It cost US$3bn." "It cost US three billion dollars."}]
+    (is (= said (tts/spoken written)) written))
+  (testing "a hyphen that isn't a range is left alone"
+    (is (= "COVID-nineteen and the F-sixteen." (tts/spoken "COVID-19 and the F-16.")))))
+
 (deftest long-text-is-chunked-at-sentences
   (let [sentence "The central bank held rates steady for a third month as inflation eased."
         text (str/join " " (repeat 12 sentence))
@@ -102,6 +136,47 @@
       (is (< 4000 (alength mp3)))
       (is (= [[1 2] [2 2]] @progress))
       (is (= 0xff (bit-and (aget mp3 0) 0xff))))))
+
+;; --- Kanti ----------------------------------------------------------------------
+
+(deftest kanti-has-one-voice
+  (is (= ["Kanti"] (tts/voices :kanti)))
+  (is (= "Kanti" (tts/engine-voice :kanti "Hugo")))
+  (is (= "Kanti" (tts/engine-voice :kanti "Martha"))))
+
+(deftest kanti-reads-plain-letters
+  (is (= "Erdogan met Lukasz Dvorak." (tts/plain-letters "Erdoğan met Łukasz Dvořák.")))
+  (is (= "Sao Paulo, Djokovic, Ostergaard" (tts/plain-letters "São Paulo, Đjoković, Østergaard")))
+  (is (= "Strasse" (tts/plain-letters "Straße")))
+  (is (= "It’s “plain”." (tts/plain-letters "It’s “plain”."))))
+
+(deftest kanti-needs-no-files
+  (is (= (tts/available? :kanti) (tts/prepared? :kanti)))
+  (is (= (tts/available? :kanti) (boolean (re-find #"Kanti" (tts/engines-line))))))
+
+(deftest kanti-speaks
+  (if-not (tts/available? :kanti)
+    (println "skipping Kanti's test: the native library is missing")
+    (let [lines [{:voice "Hugo" :text "Good morning, and welcome to the briefing."}
+                 {:voice "Martha" :text "[excited] It's a (((big))) day!"}]
+          progress (atom [])
+          device (atom nil)
+          {:keys [mp3 seconds]} (tts/synthesize lines {:engine :kanti
+                                                       :on-device #(reset! device %)
+                                                       :on-progress (fn [done total] (swap! progress conj [done total]))})]
+      (is (< 1.5 seconds 15))
+      (is (< 4000 (alength mp3)))
+      (is (= [[1 2] [2 2]] @progress))
+      (is (= "CPU" @device))
+      (is (= 0xff (bit-and (aget mp3 0) 0xff)))
+      (testing "the markup isn't read out"
+        (is (= seconds (:seconds (tts/synthesize [(first lines) {:voice "Martha" :text "It's a big day!"}]
+                                                 {:engine :kanti})))))
+      (testing "a line it has no sounds for is passed over"
+        (is (= seconds (:seconds (tts/synthesize [(first lines) {:voice "Hugo" :text "\"Да\""} (second lines)]
+                                                 {:engine :kanti})))))
+      (testing "it stops when it's cancelled"
+        (is (thrown? Exception (tts/synthesize lines {:engine :kanti :cancelled? (constantly true)})))))))
 
 ;; The engine itself, when its native library is built and its files are in
 ;; place: NEWSROOM_TTS_DIR, else the config directory's tts/.
