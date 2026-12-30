@@ -41,13 +41,14 @@ int nrttsk_speak(nrttsk * h, const char * text, uint32_t seed) {
     if (!h) return -1;
     h->audio.clear();
     h->out_of_memory = false;
-    if (!text) return -1;
+    if (!text) return 0;
     std::lock_guard<std::mutex> lock(kanti_lock);
     const int n = kt_say(text, seed, keep, h);
-    if (n <= 0 || h->out_of_memory) {
+    if (h->out_of_memory) {
         h->audio.clear();
         return -1;
     }
+    if (n <= 0) h->audio.clear();
     return (int) h->audio.size();
 }
 

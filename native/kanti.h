@@ -21,8 +21,8 @@ nrttsk *nrttsk_open(void);
 void nrttsk_free(nrttsk *h);
 
 /* Speaks one chunk of text, at most a few sentences, and keeps the 24 kHz
- * audio. Answers the samples made, or -1 when there was nothing it could
- * say. Kanti works in memory of its own, one text at a time, so calls on
+ * audio. Answers the samples made, 0 when the text has nothing it can say,
+ * or -1 when out of memory. Kanti works in memory of its own, one text at a time, so calls on
  * different threads take turns. */
 int nrttsk_speak(nrttsk *h, const char *text, uint32_t seed);
 /* the audio of the last nrttsk_speak, valid until the next call */

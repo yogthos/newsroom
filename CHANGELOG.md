@@ -9,6 +9,13 @@
   of C built into newsroom, on the CPU and with nothing to download. It has
   one voice, which both hosts speak in.
 
+### Fixed
+
+- **Figures in a podcast are said with what they count.** Whatever figures
+  the script left in lost their pounds and euros, and "$3bn", "the 1990s",
+  "the 3rd", "7:30", "10 km" and "3-4 weeks" were read out garbled. Every
+  speech engine now gets them in words.
+
 ## v0.16.1 — 28 November 2026
 
 ### Added

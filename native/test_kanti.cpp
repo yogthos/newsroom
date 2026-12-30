@@ -49,8 +49,8 @@ int main(int argc, char ** argv) {
             ++failures;
         }
     }
-    if (nrttsk_speak(h, "", 1) != -1 || nrttsk_audio_length(h) != 0) {
-        std::printf("FAIL   an empty text should be refused\n");
+    if (nrttsk_speak(h, "", 1) != 0 || nrttsk_speak(h, "\"\"", 1) != 0 || nrttsk_audio_length(h) != 0) {
+        std::printf("FAIL   a text with nothing to say should make no samples\n");
         ++failures;
     }
     nrttsk_free(h);
